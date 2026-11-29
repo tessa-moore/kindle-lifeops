@@ -52,6 +52,7 @@ function LifeOps:init()
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
     pcall(self.patchFileManagerHome, self)
+    pcall(self.patchEndOfBook, self)
     if self.ui.file_chooser or not self.ui.document then LifeOps._instance_fm = self end
     pcall(fixHomeDir)
     self:setupTimer()
@@ -270,6 +271,34 @@ function LifeOps:patchFileManagerHome()
     end
 end
 
+-- finishing a book: mark it finished and show "You finished…" with what's next
+function LifeOps:patchEndOfBook()
+    local ok, ReaderStatus = pcall(require, "apps/reader/modules/readerstatus")
+    if not ok or ReaderStatus._lifeops_patched then return end
+    ReaderStatus._lifeops_patched = true
+    local orig = ReaderStatus.onEndOfBook
+    ReaderStatus.onEndOfBook = function(rs, ...)
+        local file = rs.document and rs.document.file or ""
+        if file:find("/lifeops/edition/", 1, true) then
+            UIManager:nextTick(function() rs.ui:onHome() end)
+            return true
+        end
+        if not G_reader_settings:nilOrTrue("lifeops_finish") then return orig(rs, ...) end
+        local summary = rs.ui.doc_settings:readSetting("summary") or {}
+        if summary.status ~= "complete" then
+            summary.status = "complete"
+            summary.modified = os.date("%Y-%m-%d")
+            rs.ui.doc_settings:saveSetting("summary", summary)
+            pcall(function() require("ui/widget/booklist").setBookInfoCacheProperty(file, "status", "complete") end)
+        end
+        rs.ui:saveSettings()
+        UIManager:nextTick(function()
+            UIManager:show(require("lifeops/shelf"):new{ route = { name = "finish", file = file } }, "full")
+        end)
+        return true
+    end
+end
+
 function LifeOps:patchScreensaver()
     local Screensaver = require("ui/screensaver")
     if Screensaver._lifeops_patched then return end
@@ -408,6 +437,9 @@ function LifeOps:addToMainMenu(menu_items)
                 if self.ui.document then self.ui:onHome() end
                 UIManager:nextTick(function() me:showHome() end)
             end },
+            { text = _("My reading stats"), callback = function()
+                UIManager:show(require("lifeops/shelf"):new{ route = { name = "stats" } }, "full")
+            end },
             { text = _("Open my morning"), callback = function() UIManager:nextTick(function() self:showToday("morning") end) end },
             { text = _("Open the Daily Edition"), callback = function() UIManager:nextTick(function() self:showToday("daytime") end) end },
             { text = _("Open the Night Edition"), callback = function() UIManager:nextTick(function() self:showToday("night") end) end },
@@ -467,6 +499,11 @@ function LifeOps:addToMainMenu(menu_items)
                 text = _("Show my Today pages when I wake the Kindle"),
                 checked_func = function() return G_reader_settings:nilOrTrue("lifeops_today") end,
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_today") end,
+            },
+            {
+                text = _("Show \"You finished\" when I finish a book"),
+                checked_func = function() return G_reader_settings:nilOrTrue("lifeops_finish") end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_finish") end,
             },
             {
                 text = _("Spell check what I write"),
@@ -583,6 +620,32 @@ function LifeOps:doSync(opts)
         toast(_("Connection OK.\n") .. table.concat(report, "\n"), 5)
         return
     end
+
+    -- this month and last (for the monthly summary), and the series and authors of what she's reading
+    pcall(function()
+        local RS = require("lifeops/readstats")
+        local ym = os.date("%Y-%m")
+        for _, m in ipairs({ ym, RS.prevMonth(ym) }) do
+            local r = Api.month(m)
+            if r then Store.write("month-" .. m, r) end
+        end
+        local seen = {}
+        for _, b in ipairs(Lock.currentBooks()) do
+            local lib = require("lifeops/library")
+            for _, bk in ipairs(select(1, lib.load()) or {}) do
+                if bk.file == b.file then
+                    if bk.author ~= "" and not seen["a" .. bk.author] then
+                        seen["a" .. bk.author] = true
+                        local r = Api.author(bk.author); if r then Store.write("author-" .. bk.author, r) end
+                    end
+                    if bk.series and not seen["s" .. bk.series] then
+                        seen["s" .. bk.series] = true
+                        local r = Api.series(bk.series); if r then Store.write("series-" .. bk.series, r) end
+                    end
+                end
+            end
+        end
+    end)
 
     -- weather for the morning (Open-Meteo, no account needed)
     pcall(Weather.fetch)

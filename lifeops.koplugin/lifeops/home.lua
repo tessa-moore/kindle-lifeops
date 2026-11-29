@@ -210,6 +210,13 @@ function Home:currentReads(x, y, w, summary)
     return y + ch
 end
 
+function Home:showShelf(route)
+    local Shelf = require("lifeops/shelf")
+    local sh = Shelf:new{ route = route }
+    sh.on_close_cb = function() if self.shown then self:reload(); UIManager:setDirty(self, "full") end end
+    UIManager:show(sh, "full")
+end
+
 function Home:statCards(x, y, w, summary, stats)
     local gap = px(10)
     local cw = math.floor((w - 2 * gap) / 3)
@@ -239,6 +246,7 @@ function Home:statCards(x, y, w, summary, stats)
         self:text(rl, self.F.small, cx + cw - px(12) - self:width(rl, self.F.small), inner_y + px(19), GREY)
         self.bb:paintRect(cx + math.floor(cw / 2), inner_y + px(2), math.max(1, px(0.5)), px(30), LIGHT)
     end
+    self:hit(x, y, w, ch, function() self:showShelf({ name = "stats" }) end)
     return y + ch
 end
 
@@ -291,7 +299,7 @@ function Home:grid(x, y, w, h, books)
             self:text("✓", self.F.badge, bx + px(8), by + px(7), WHITE)
         end
         self:text(b.author or "", self.F.small, bx, by + ch + px(5), GREY, cw)
-        self:hit(bx, by, cw, cell_h, function() self:open(b.file) end)
+        self:hit(bx, by, cw, cell_h, function() self:showShelf({ name = "book", file = b.file, back = "Library" }) end)
     end
     if #books == 0 then
         local msg = ({ read = "No finished books yet.", unread = "Everything here has been started." })[self.tab]
@@ -316,7 +324,11 @@ function Home:groupList(x, y, w, h, groups)
         self:text(meta, self.F.small, x + w - mw - px(18), ry + px(17), GREY)
         self:text("›", self.F.arrow, x + w - px(10), ry + px(12), BLACK)
         self.bb:paintRect(x, ry + rh - 1, w, math.max(1, px(0.5)), LIGHT)
-        self:hit(x, ry, w, rh, function() self.group, self.page = g.name, 1; self:refresh(true) end)
+        self:hit(x, ry, w, rh, function()
+            if self.tab == "series" then self:showShelf({ name = "series", series = g.name })
+            elseif self.tab == "authors" then self:showShelf({ name = "author", author = g.name })
+            else self.group, self.page = g.name, 1; self:refresh(true) end
+        end)
     end
     if #groups == 0 then
         local msg = ({ genres = "Genres come from your Calibre tags.", series = "No series yet.", authors = "No authors yet." })[self.tab]

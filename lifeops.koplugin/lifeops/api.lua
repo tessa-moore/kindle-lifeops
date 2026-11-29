@@ -93,4 +93,11 @@ function Api.today(part, have)
     return call("GET", q, t.read)
 end
 
+local function enc(v)
+    return (tostring(v):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+function Api.month(ym) local t = Api.tokens() or {} return call("GET", "kindle-month?tz=Europe/London&month=" .. enc(ym), t.read) end
+function Api.author(name) local t = Api.tokens() or {} return call("GET", "kindle-author?tz=Europe/London&name=" .. enc(name), t.read) end
+function Api.series(name) local t = Api.tokens() or {} return call("GET", "kindle-series?tz=Europe/London&name=" .. enc(name), t.read) end
+
 return Api

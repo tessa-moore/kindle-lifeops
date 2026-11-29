@@ -1,6 +1,6 @@
 {
- "version": 13,
- "notes": "Habits in the morning too, and room for all of them: a full habits page you can page through, not-done ones first.",
+ "version": 14,
+ "notes": "Your reading stats (tap the stat cards on home), monthly summaries with a calendar of covers, a page for every book (tap a cover), author and series pages, and a 'You finished\u2026' screen with what's next.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -17,6 +17,8 @@
   "lifeops/morning.lua",
   "lifeops/night.lua",
   "lifeops/puzzles.lua",
+  "lifeops/readstats.lua",
+  "lifeops/shelf.lua",
   "lifeops/spell.lua",
   "lifeops/store.lua",
   "lifeops/timer.lua",

@@ -97,6 +97,8 @@ function Library.load()
             b.series = str(c.series)
             b.series_index = tonumber(str(c.series_index))
             b.tags = type(c.tags) == "table" and c.tags or {}
+            b.description = str(c.comments)
+            b.pubdate = str(c.pubdate)
         end
         if info and info.has_meta then
             b.title = b.title or info.title
@@ -106,6 +108,8 @@ function Library.load()
             end
             b.series = b.series or info.series
             b.series_index = b.series_index or tonumber(info.series_index)
+            b.description = b.description or info.description
+            b.pages_meta = tonumber(info.pages)
         end
         b.title = b.title or file:match("([^/]+)%.%w+$")
         b.authors = b.authors or {}

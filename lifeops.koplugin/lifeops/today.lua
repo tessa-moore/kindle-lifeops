@@ -102,7 +102,7 @@ function Today.state(now, kind)
 end
 
 function Today.queue(kind, fields, when)
-    local e = { id = Core.uuid(), kind = kind, written_at = Core.iso(when or os.time()) }
+    local e = { id = Core.uuid(), kind = kind, written_at = when and Core.iso(when) or Core.isoNow() }
     for k, v in pairs(fields or {}) do e[k] = v end
     Store.enqueue(e)
     return e

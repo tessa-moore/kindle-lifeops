@@ -36,6 +36,16 @@ local function load()
     f:close()
     words = t
     user = {}
+    -- her world: work words, places and people she writes about
+    for w in ([[enablement onboarding offboarding upskill upskilling reskilling roadmap roadmaps stakeholder stakeholders
+        playbook playbooks workstream workstreams deliverable deliverables onsite offsite standup standups
+        cognism intuit quickbooks mailchimp touchbistro perpetua loblaw magnit shard
+        pilates reformer barre matcha oat oatmilk skincare haircare journaling journalling vlog vlogs vlogging
+        youtube instagram tiktok substack readest calibre koreader kindle classpass frive monzo wealthsimple
+        tommy tessa sarah tia hana nicole nikki holly solis waterloo oakville toronto ontario fulham kensington
+        copenhagen invermere cotswolds dublin lisbon wifi bday tbh btw lol haha omg ok okay]]):gmatch("%a+") do
+        user[w] = true
+    end
     for _, w in ipairs(Store.read("words", { list = {} }).list or {}) do user[w:lower()] = true end
     return true
 end

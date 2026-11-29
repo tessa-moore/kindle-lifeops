@@ -1,6 +1,6 @@
 {
- "version": 21,
- "notes": "New morning puzzle: Logic grid. Read the clues, then tap each box to work out who has what.",
+ "version": 22,
+ "notes": "Audit fixes: tighter headlines, round brain-dump bullets, your work words in spell check, habit ticks keep their exact order, and a safer send if Life Ops ever turns an entry down.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

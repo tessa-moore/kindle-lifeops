@@ -198,7 +198,7 @@ function Night:drawBrainDump()
     end
     local rh = px(40)
     for i = 1, count do
-        self.bb:paintRect(x, y + px(16), px(6), px(6), self:fg())
+        self:fillBox(x, y + px(15), px(7), px(7), self:fg(), 3)
         self:field("bd" .. i, x + px(16), y, w - px(16), rh, items[i], i == 1 and "Tap to add" or "", commits[i], { underline = true })
         y = y + rh + px(4)
     end

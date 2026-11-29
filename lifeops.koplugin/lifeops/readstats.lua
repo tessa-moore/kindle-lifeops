@@ -264,9 +264,13 @@ function RS.month(ym)
     end
     out.longest_streak = { days = best, from = best_from, to = best_to, ongoing = best_to and best_to == out.days_in_month_so_far }
     -- missed days and the longest gap
-    out.days_missed = math.max(0, out.days_in_month_so_far - out.days_read)
+    -- today isn't missed until it's over
+    local judged = out.days_in_month_so_far
+    local today_key = day(now)
+    if out.calendar[judged] and out.calendar[judged].date == today_key and not counts(days[today_key]) then judged = judged - 1 end
+    out.days_missed = math.max(0, judged - out.days_read)
     local gap, longest_gap = 0, 0
-    for d = 1, out.days_in_month_so_far do
+    for d = 1, judged do
         if counts(days[out.calendar[d].date]) then gap = 0 else gap = gap + 1; longest_gap = math.max(longest_gap, gap) end
     end
     out.longest_gap = longest_gap

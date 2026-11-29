@@ -83,7 +83,10 @@ end
 function Day:openArticle(item)
     local ed = self:edition() or {}
     local a = type(ed.articles) == "table" and ed.articles[item.id] or nil
-    if not a or not a.body_html then return end
+    if not a or not a.body_html then
+        UIManager:show(require("ui/widget/infomessage"):new{ text = "The full story isn't in today's edition.", timeout = 3 })
+        return
+    end
     local dir = DataStorage:getSettingsDir() .. "/lifeops/edition"
     if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
     local file = dir .. "/" .. (self.bundle.date or "today") .. "-" .. tostring(item.id):gsub("[^%w%-]", "") .. ".html"

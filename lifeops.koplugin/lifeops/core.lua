@@ -19,6 +19,19 @@ function Core.iso(ts)
     return os.date("!%Y-%m-%dT%H:%M:%SZ", ts)
 end
 
+-- now, to the millisecond, so taps in the same second keep their order
+-- (Life Ops applies habit ticks in written_at order; the last one wins)
+local last_ms = 0
+function Core.isoNow()
+    local ok, socket = pcall(require, "socket")
+    local t = ok and socket.gettime and socket.gettime() or os.time()
+    local ms = math.floor(t * 1000)
+    if ms <= last_ms then ms = last_ms + 1 end
+    last_ms = ms
+    local secs = math.floor(ms / 1000)
+    return os.date("!%Y-%m-%dT%H:%M:%S", secs) .. string.format(".%03dZ", ms % 1000)
+end
+
 -- "2026-11-29 21:12:00" (local, no zone) -> Unix seconds -> ISO UTC
 function Core.localStampToIso(s)
     if type(s) ~= "string" then return nil end

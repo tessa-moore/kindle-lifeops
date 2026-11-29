@@ -206,7 +206,7 @@ end
 
 -- word-wrapped serif text with sans numbers (used by para when there are digits)
 function Canvas:mpara(t, f, x, y, w, color, lines)
-    local lh = math.floor(self:lineHeight(f) * 1.1)
+    local lh = math.floor(self:lineHeight(f) * 0.95)
     local space = self:width(" ", f)
     local out, cur, curw = {}, {}, 0
     for para_text in (t .. "\n"):gmatch("(.-)\n") do

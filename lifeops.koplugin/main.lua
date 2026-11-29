@@ -551,6 +551,8 @@ function LifeOps:showSyncDetails()
     for k, n in pairs(kinds) do table.insert(lines, "  " .. k .. ": " .. n) end
     local t = Api.tokens()
     table.insert(lines, "Tokens file: " .. (t and "found (write and read)" or "missing or incomplete"))
+    local rj = Store.read("rejected", { entries = {} }).entries or {}
+    if #rj > 0 then table.insert(lines, "Turned down by Life Ops and kept aside: " .. #rj) end
     local st = Store.read("state", {})
     if st.last_error then table.insert(lines, "Last error: " .. tostring(st.last_error)) end
     table.insert(lines, "Version: " .. Updater.VERSION .. " · plugin at " .. Updater.pluginDir())
@@ -658,8 +660,22 @@ function LifeOps:doSync(opts)
     if #queue > 0 then
         local chunk = {}
         for i = 1, math.min(#queue, 200) do chunk[i] = queue[i] end
-        local r, eerr = Api.entries({ device = "kindle-pw6", dry_run = opts.dry_run or false, entries = chunk })
-        if r and not opts.dry_run then
+        local r, eerr, ecode = Api.entries({ device = "kindle-pw6", dry_run = opts.dry_run or false, entries = chunk })
+        -- Life Ops turned the batch down as a whole (one bad entry?): send them one at a
+        -- time, so one problem entry can't hold up everything else. Any it still turns
+        -- down are kept aside in rejected.json, never thrown away.
+        if not r and not opts.dry_run and (ecode == 400 or ecode == 422) then
+            local sent_ids, rejected = {}, Store.read("rejected", { entries = {} })
+            rejected.entries = rejected.entries or {}
+            for _, e in ipairs(chunk) do
+                local r1, _, c1 = Api.entries({ device = "kindle-pw6", dry_run = false, entries = { e } })
+                if r1 then table.insert(sent_ids, e.id)
+                elseif c1 == 400 or c1 == 422 then table.insert(rejected.entries, e); table.insert(sent_ids, e.id) end
+            end
+            Store.write("rejected", rejected)
+            Store.dropSent(sent_ids)
+            table.insert(report, #sent_ids .. " entries sent one by one")
+        elseif r and not opts.dry_run then
             local ids = {}
             for _, e in ipairs(chunk) do table.insert(ids, e.id) end
             Store.dropSent(ids) -- saved, duplicate or rejected: none should be resent unchanged

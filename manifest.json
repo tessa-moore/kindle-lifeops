@@ -1,6 +1,6 @@
 {
- "version": 14,
- "notes": "Your reading stats (tap the stat cards on home), monthly summaries with a calendar of covers, a page for every book (tap a cover), author and series pages, and a 'You finished\u2026' screen with what's next.",
+ "version": 15,
+ "notes": "Sync sends what you've written first, before anything else, and keeps a log. Tools > Life Ops > Sync details shows what's waiting and how each request went.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

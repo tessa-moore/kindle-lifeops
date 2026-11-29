@@ -52,8 +52,31 @@ function Api.tokens()
     return t
 end
 
+-- a short log of every request (status codes only, never what was written),
+-- kept in settings/lifeops/sync-log.txt for "Sync details"
+function Api.log(line)
+    local DS = require("datastorage")
+    local p = DS:getSettingsDir() .. "/lifeops/sync-log.txt"
+    local lines = {}
+    local f = io.open(p, "r")
+    if f then for l in f:lines() do table.insert(lines, l) end f:close() end
+    table.insert(lines, os.date("%H:%M:%S ") .. line)
+    while #lines > 60 do table.remove(lines, 1) end
+    f = io.open(p, "w")
+    if f then f:write(table.concat(lines, "\n") .. "\n"); f:close() end
+end
+
+function Api.readLog()
+    local DS = require("datastorage")
+    local f = io.open(DS:getSettingsDir() .. "/lifeops/sync-log.txt", "r")
+    if not f then return "" end
+    local t = f:read("*a")
+    f:close()
+    return t
+end
+
 local function call(method, path, token, body)
-    if not token then return nil, "no token" end
+    if not token then Api.log(method .. " " .. path:match("^[^?]+") .. " → no token in lifeops_tokens.txt"); return nil, "no token" end
     local sink = {}
     local payload = body and rapidjson.encode(prep(body)) or nil
     local req = {
@@ -68,17 +91,22 @@ local function call(method, path, token, body)
     socketutil:set_timeout(15, 60)
     local code, headers, status = socket.skip(1, http.request(req))
     socketutil:reset_timeout()
+    local short = path:match("^[^?]+")
     if headers == nil then
         logger.warn("LifeOps:", path, "network error", status or code)
+        Api.log(method .. " " .. short .. " → network error: " .. tostring(status or code))
         return nil, "network"
     end
     local text = table.concat(sink)
     local ok, data = pcall(rapidjson.decode, text)
-    if code ~= 200 then
+    local n = tonumber(code)
+    if not n or n < 200 or n >= 300 then
         local msg = ok and type(data) == "table" and data.error or ("HTTP " .. tostring(code))
         logger.warn("LifeOps:", path, code, msg)
+        Api.log(method .. " " .. short .. " → " .. tostring(code) .. " " .. tostring(msg))
         return nil, msg, code
     end
+    Api.log(method .. " " .. short .. " → " .. tostring(code) .. (payload and (" (" .. #payload .. " bytes sent)") or ""))
     if not ok then return nil, "bad answer" end
     return require("lifeops/store").denull(data)
 end

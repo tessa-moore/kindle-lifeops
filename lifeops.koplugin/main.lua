@@ -462,6 +462,7 @@ function LifeOps:addToMainMenu(menu_items)
                 end,
             },
             { text_func = function() return self:statusLine() end, keep_menu_open = true, callback = function() end },
+            { text = _("Sync details"), callback = function() self:showSyncDetails() end },
             {
                 text = _("My reader top and bottom lines"),
                 checked_func = function() return self:chromeOn() end,
@@ -524,12 +525,32 @@ function LifeOps:addToMainMenu(menu_items)
     }
 end
 
+-- what's waiting to go to Life Ops, and how the last requests went (status codes only)
+function LifeOps:showSyncDetails()
+    local q = Store.queue()
+    local kinds = {}
+    for _, e in ipairs(q) do kinds[e.kind or "?"] = (kinds[e.kind or "?"] or 0) + 1 end
+    local lines = { "Waiting to send: " .. #q }
+    for k, n in pairs(kinds) do table.insert(lines, "  " .. k .. ": " .. n) end
+    local t = Api.tokens()
+    table.insert(lines, "Tokens file: " .. (t and "found (write and read)" or "missing or incomplete"))
+    local st = Store.read("state", {})
+    if st.last_error then table.insert(lines, "Last error: " .. tostring(st.last_error)) end
+    table.insert(lines, "Version: " .. Updater.VERSION)
+    table.insert(lines, "")
+    table.insert(lines, "Recent requests (newest last):")
+    table.insert(lines, Api.readLog())
+    UIManager:show(require("ui/widget/textviewer"):new{ title = "Life Ops sync details", text = table.concat(lines, "\n"), justified = false })
+end
+
 function LifeOps:statusLine()
     local st = Store.read("state", {})
     if not Api.tokens() then return _("No tokens yet: add koreader/lifeops_tokens.txt") end
     if not st.last_sync then return _("Not synced yet") end
     local line = os.date("Last sync: %a %I:%M %p", st.last_sync):gsub(" 0", " ")
     if st.last_error then line = line .. " · " .. st.last_error end
+    local waiting = #Store.queue()
+    if waiting > 0 then line = line .. " · " .. waiting .. " waiting" end
     return line .. " · v" .. Updater.VERSION
 end
 
@@ -583,7 +604,24 @@ function LifeOps:doSync(opts)
     local since = (state.last_sent or (now - 400 * 86400)) - Core.OVERLAP
     local report = {}
 
-    -- 1. reading
+    -- 1. Today entries written on the Kindle (first, so nothing else can hold them up)
+    local queue = Store.queue()
+    Api.log("sync: " .. #queue .. " entries waiting")
+    if #queue > 0 then
+        local chunk = {}
+        for i = 1, math.min(#queue, 200) do chunk[i] = queue[i] end
+        local r, eerr = Api.entries({ device = "kindle-pw6", dry_run = opts.dry_run or false, entries = chunk })
+        if r and not opts.dry_run then
+            local ids = {}
+            for _, e in ipairs(chunk) do table.insert(ids, e.id) end
+            Store.dropSent(ids) -- saved, duplicate or rejected: none should be resent unchanged
+            table.insert(report, string.format("%d entries sent", #chunk))
+        elseif not r then
+            table.insert(report, "Entries not sent: " .. tostring(eerr) .. " (kept for next time)")
+        end
+    end
+
+    -- 2. reading
     local books, rows, highlights = Collect.gather(since)
     local body = Core.buildSync(books, rows, highlights, now)
     body.dry_run = opts.dry_run or false
@@ -600,20 +638,6 @@ function LifeOps:doSync(opts)
     else
         state.last_sent = now
         table.insert(report, string.format("%d books · %d sittings", res.books_upserted or 0, res.sessions_inserted or 0))
-    end
-
-    -- 2. Today entries written on the Kindle
-    local queue = Store.queue()
-    if #queue > 0 then
-        local chunk = {}
-        for i = 1, math.min(#queue, 200) do chunk[i] = queue[i] end
-        local r = Api.entries({ device = "kindle-pw6", dry_run = opts.dry_run or false, entries = chunk })
-        if r and not opts.dry_run then
-            local ids = {}
-            for _, e in ipairs(chunk) do table.insert(ids, e.id) end
-            Store.dropSent(ids) -- saved, duplicate or rejected: none should be resent unchanged
-            table.insert(report, string.format("%d entries", r.saved or 0))
-        end
     end
 
     if opts.dry_run then

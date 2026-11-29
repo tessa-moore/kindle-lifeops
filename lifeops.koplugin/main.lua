@@ -536,7 +536,23 @@ function LifeOps:showSyncDetails()
     table.insert(lines, "Tokens file: " .. (t and "found (write and read)" or "missing or incomplete"))
     local st = Store.read("state", {})
     if st.last_error then table.insert(lines, "Last error: " .. tostring(st.last_error)) end
-    table.insert(lines, "Version: " .. Updater.VERSION)
+    table.insert(lines, "Version: " .. Updater.VERSION .. " · plugin at " .. Updater.pluginDir())
+    local ur = Store.read("update-result", nil)
+    if ur then
+        table.insert(lines, "Last update: v" .. tostring(ur.version) .. ", " .. tostring(ur.files) .. " files into " .. tostring(ur.dir)
+            .. ((ur.failed and #ur.failed > 0) and (", FAILED: " .. table.concat(ur.failed, ", ")) or ", all placed"))
+    end
+    table.insert(lines, Store.selfTest())
+    -- can the outgoing queue be written and read back? (a test entry, removed straight away)
+    local before = #Store.queue()
+    local probe = { id = "selftest-" .. os.time(), kind = "selftest", written_at = Core.iso(os.time()) }
+    Store.enqueue(probe)
+    local after = #Store.queue()
+    Store.dropSent({ probe.id })
+    table.insert(lines, "Queue test: " .. (after == before + 1 and "saved and read back OK" or ("FAILED (" .. before .. " → " .. after .. ")")))
+    local M = package.loaded["lifeops/morning"]
+    table.insert(lines, "Habit ticks: " .. ((M and M.setHabit) and "this version can send them" or "missing from the loaded code"))
+    table.insert(lines, "Habit ticks sent this session: " .. tostring(_G.__lifeops_habit_ticks or 0))
     table.insert(lines, "")
     table.insert(lines, "Recent requests (newest last):")
     table.insert(lines, Api.readLog())

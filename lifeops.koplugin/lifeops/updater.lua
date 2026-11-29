@@ -90,16 +90,23 @@ function Updater.run()
         if not write(j.tmp, data) then return nil, "could not write " .. j.tmp end
     end
     -- 2. move into place
+    local failed = {}
     for _, j in ipairs(jobs) do
         mkdirs(j.dest:match("^(.*)/[^/]+$"))
         os.remove(j.dest)
         local moved = os.rename(j.tmp, j.dest)
         if not moved then
             local f = io.open(j.tmp, "rb"); local d = f and f:read("*a"); if f then f:close() end
-            if not (d and write(j.dest, d)) then logger.err("LifeOps update: could not place", j.dest) end
+            if not (d and write(j.dest, d)) then
+                logger.err("LifeOps update: could not place", j.dest)
+                table.insert(failed, j.dest)
+            end
         end
     end
     logger.info("LifeOps: updated to version", m.version)
+    pcall(function()
+        require("lifeops/store").write("update-result", { version = m.version, files = #jobs, failed = failed, dir = plugin_dir, at = os.time() })
+    end)
     return "updated", m.version, m.notes
 end
 

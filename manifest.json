@@ -1,6 +1,6 @@
 {
- "version": 15,
- "notes": "Sync sends what you've written first, before anything else, and keeps a log. Tools > Life Ops > Sync details shows what's waiting and how each request went.",
+ "version": 16,
+ "notes": "Sync details now checks the Kindle's storage, the send queue and the last update, and logs every habit tick.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

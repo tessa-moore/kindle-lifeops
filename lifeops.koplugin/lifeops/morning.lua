@@ -360,7 +360,9 @@ function Morning:setHabit(h, st)
     self.s.habits[h.id] = st
     local fields = { habit_id = h.id, date = self.s.date }
     if h.target then fields.count = st.count; fields.done = st.count >= tonumber(h.target) else fields.done = st.done end
-    Today.queue("habit_check", fields)
+    local e = Today.queue("habit_check", fields)
+    _G.__lifeops_habit_ticks = (_G.__lifeops_habit_ticks or 0) + 1
+    require("lifeops/api").log("habit tick queued: " .. tostring(h.id) .. " (" .. #require("lifeops/store").queue() .. " waiting)")
     Today.save(self.s)
     self:refresh()
 end

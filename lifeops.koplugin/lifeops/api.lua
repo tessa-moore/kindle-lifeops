@@ -62,16 +62,23 @@ function Api.log(line)
     if f then for l in f:lines() do table.insert(lines, l) end f:close() end
     table.insert(lines, os.date("%H:%M:%S ") .. line)
     while #lines > 60 do table.remove(lines, 1) end
-    f = io.open(p, "w")
-    if f then f:write(table.concat(lines, "\n") .. "\n"); f:close() end
+    Api.memlog = Api.memlog or {}
+    table.insert(Api.memlog, lines[#lines])
+    local err
+    f, err = io.open(p, "w")
+    if f then f:write(table.concat(lines, "\n") .. "\n"); f:close()
+    else Api.log_error = tostring(err) end
 end
 
 function Api.readLog()
     local DS = require("datastorage")
     local f = io.open(DS:getSettingsDir() .. "/lifeops/sync-log.txt", "r")
-    if not f then return "" end
-    local t = f:read("*a")
-    f:close()
+    local t = f and f:read("*a") or ""
+    if f then f:close() end
+    if t == "" and Api.memlog and #Api.memlog > 0 then
+        -- the file couldn't be written: show this session's requests from memory
+        t = "(log file couldn't be saved: " .. tostring(Api.log_error) .. ")\n" .. table.concat(Api.memlog, "\n")
+    end
     return t
 end
 

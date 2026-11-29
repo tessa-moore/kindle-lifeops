@@ -1,6 +1,6 @@
 {
- "version": 20,
- "notes": "Calibre connects by itself when the Kindle is online and Calibre is open on your Mac, and Readest keeps your place in step on sleep and wake.",
+ "version": 21,
+ "notes": "New morning puzzle: Logic grid. Read the clues, then tap each box to work out who has what.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

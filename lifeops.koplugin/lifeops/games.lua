@@ -38,6 +38,11 @@ function G.new(kind, date, mins)
     elseif kind == "sprint" then
         p.length = math.max(60, math.min(mins, 5) * 60)
         p.n, p.right, p.input, p.rseed = 0, 0, "", seed
+    elseif kind == "logic" then
+        p.level = mins >= 10 and "medium" or "easy"
+        p.g = Puzzles.logic(seed, mins >= 10 and 4 or 3)
+        p.pick = {}
+        for i = 1, p.g.n do p.pick[i] = { 0, 0 } end
     else
         local m = Puzzles.makeNumber(seed, 24)
         p.target, p.start = m.target, m.nums
@@ -461,12 +466,91 @@ function G.numberNote(self, p)
     return mmss(self:puzzleSecs())
 end
 
+-- ---------- Logic grid ----------
+-- Clues at the top; under them each person with two boxes. Tap a box to step
+-- through the choices (ones already given to someone else are skipped).
+
+local function logicSolved(p)
+    for i = 1, p.g.n do
+        if p.pick[i][1] ~= p.g.answer[i][1] or p.pick[i][2] ~= p.g.answer[i][2] then return false end
+    end
+    return true
+end
+
+local function logicFull(p)
+    for i = 1, p.g.n do if p.pick[i][1] == 0 or p.pick[i][2] == 0 then return false end end
+    return true
+end
+
+function G.logic(self, p, x, y, w)
+    local g = p.g
+    local cf = Canvas.face("DMSans-Regular.ttf", 13, "ffont")
+    for k, c in ipairs(g.clues) do
+        self:text(tostring(k), self.F.bodym, x, y + px(1), GREY)
+        y = y + self:para(c, cf, x + px(22), y, w - px(22), nil, 2) + px(6)
+    end
+    y = y + px(10)
+    local namew = px(110)
+    local colw = math.floor((w - namew - px(10)) / 2)
+    self:kicker(g.cats[1], x + namew, y)
+    self:kicker(g.cats[2], x + namew + colw + px(10), y)
+    y = y + px(18)
+    local rh = px(44)
+    for i = 1, g.n do
+        self:text(g.people[i], self.F.btn, x, y + math.floor((rh - self:lineHeight(self.F.btn)) / 2))
+        for c = 1, 2 do
+            local v = p.pick[i][c]
+            local bx = x + namew + (c - 1) * (colw + px(10))
+            local wrong = p.checked and v ~= 0 and v ~= g.answer[i][c]
+            local label = v ~= 0 and g.items[c][v] or "?"
+            self:button(label, bx, y + px(3), colw, rh - px(8), (not p.finished) and nil or (v ~= 0), (not p.finished) and function()
+                -- next choice not already given to someone else
+                local used = {}
+                for j = 1, g.n do if j ~= i and p.pick[j][c] ~= 0 then used[p.pick[j][c]] = true end end
+                local nxt = v
+                repeat nxt = (nxt + 1) % (g.n + 1) until nxt == 0 or not used[nxt]
+                p.pick[i][c] = nxt
+                p.checked, p.msg = false, nil
+                if logicFull(p) then
+                    if logicSolved(p) then
+                        p.finished, p.solved = true, true
+                        p.result = (p.level == "medium" and "Medium" or "Easy") .. " · " .. mmss(self:puzzleSecs())
+                        self:puzzleEnded(true, p.result)
+                    else
+                        p.msg = "Not quite: something doesn't fit yet. Tap Check to see which."
+                    end
+                end
+                self:saveMorning(); self:refresh()
+            end or nil)
+            if wrong then self.bb:paintRect(bx + px(14), y + rh - px(12), colw - px(28), px(2), self:fg()) end
+        end
+        y = y + rh
+    end
+    y = y + px(8)
+    if p.msg then self:text(p.msg, self.F.small, x, y, GREY, w); y = y + px(22) end
+    if p.finished then
+        self:text(p.solved and "Solved. Every clue fits." or "Here's the answer.", self.F.ital, x, y, GREY)
+        return y + px(24)
+    end
+    local gap = px(8)
+    local hw = math.floor((w - gap) / 2)
+    self:button("Check", x, y, hw, px(38), false, function() p.checked = true; self:refresh() end)
+    self:button("Show answer", x + hw + gap, y, hw, px(38), false, function()
+        for i = 1, g.n do p.pick[i] = { g.answer[i][1], g.answer[i][2] } end
+        p.finished, p.solved, p.result = true, false, "Answer shown"
+        self:puzzleEnded(false, p.result)
+        self:refresh()
+    end)
+    return y + px(38)
+end
+
 -- ---------- dispatch ----------
 
 function G.draw(self, p, x, y, w)
     if p.kind == "sudoku" then return G.sudoku(self, p, x, y, w) end
     if p.kind == "five" then return G.five(self, p, x, y, w) end
     if p.kind == "sprint" then return G.sprint(self, p, x, y, w) end
+    if p.kind == "logic" then return G.logic(self, p, x, y, w) end
     return G.number(self, p, x, y, w)
 end
 
@@ -474,6 +558,7 @@ function G.note(self, p)
     if p.kind == "sudoku" then return G.sudokuNote(self, p) end
     if p.kind == "five" then return G.fiveNote(self, p) end
     if p.kind == "sprint" then return G.sprintNote(self, p) end
+    if p.kind == "logic" then return p.finished and p.result or mmss(self:puzzleSecs()) end
     return G.numberNote(self, p)
 end
 

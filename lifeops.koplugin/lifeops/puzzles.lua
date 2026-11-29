@@ -271,14 +271,130 @@ function P.sprintQuestion(r, n)
     return { text = (a * b) .. " ÷ " .. b, answer = a }
 end
 
+-- ---------- Logic grid ----------
+-- A few people, two other things about each of them, and clues that pin it
+-- down to exactly one answer. 3 people for a short puzzle, 4 for a longer one.
+
+local PEOPLE = { "Ava", "Ben", "Cleo", "Dev", "Ellie", "Finn", "Gia", "Hugo", "Iris", "Jules" }
+local THEMES = {
+    { name = "Drink", yes = "drinks", no = "doesn't drink", items = { "a latte", "matcha", "chai", "a mocha", "a flat white" } },
+    { name = "Class", yes = "goes to", no = "doesn't go to", items = { "Pilates", "yoga", "spin", "barre", "boxing" } },
+    { name = "Book", yes = "is reading", no = "isn't reading", items = { "a romance", "a thriller", "a memoir", "a fantasy", "poetry" } },
+    { name = "Snack", yes = "eats", no = "doesn't eat", items = { "a croissant", "a banana", "toast", "granola", "a muffin" } },
+    { name = "Pet", yes = "has", no = "doesn't have", items = { "a cat", "a dog", "a rabbit", "a parrot", "a tortoise" } },
+    { name = "Trip", yes = "is going to", no = "isn't going to", items = { "Lisbon", "Paris", "Copenhagen", "Rome", "Vienna" } },
+}
+
+local function perms(n)
+    local out = {}
+    local function go(a, k)
+        if k > n then local c = {} for i = 1, n do c[i] = a[i] end out[#out + 1] = c return end
+        for i = k, n do a[k], a[i] = a[i], a[k]; go(a, k + 1); a[k], a[i] = a[i], a[k] end
+    end
+    local a = {} for i = 1, n do a[i] = i end
+    go(a, 1)
+    return out
+end
+
+-- does an assignment (a[p] = item of category A for person p, b[p] likewise) satisfy a clue?
+local function holds(c, a, b)
+    local col = function(cat, p) return cat == 1 and a[p] or b[p] end
+    if c.t == "has" then return (col(c.cat, c.p) == c.i) == c.yes end
+    -- cross clue: whoever has item i of category 1 has (or hasn't) item j of category 2
+    for p = 1, #a do
+        if a[p] == c.i then return (b[p] == c.j) == c.yes end
+    end
+    return false
+end
+
+local function countSolutions(clues, n, P, limit)
+    local found = 0
+    for _, a in ipairs(P) do
+        for _, b in ipairs(P) do
+            local ok = true
+            for _, c in ipairs(clues) do if not holds(c, a, b) then ok = false; break end end
+            if ok then found = found + 1; if found >= limit then return found end end
+        end
+    end
+    return found
+end
+
+function P.logic(seed, n)
+    n = n or 3
+    local r = rng(seed + 57)
+    local names = shuffle({ unpack(PEOPLE) }, r)
+    local themes = shuffle({ 1, 2, 3, 4, 5, 6 }, r)
+    local A, B = THEMES[themes[1]], THEMES[themes[2]]
+    local a_items = shuffle({ unpack(A.items) }, r)
+    local b_items = shuffle({ unpack(B.items) }, r)
+    local people, ai, bi = {}, {}, {}
+    for i = 1, n do people[i] = names[i]; ai[i] = a_items[i]; bi[i] = b_items[i] end
+    table.sort(people)
+    -- the answer: person p has ai[sa[p]] and bi[sb[p]]
+    local sa, sb = shuffle({ unpack((function() local t = {} for i = 1, n do t[i] = i end return t end)()) }, r),
+        shuffle({ unpack((function() local t = {} for i = 1, n do t[i] = i end return t end)()) }, r)
+    -- every true clue, then keep adding at random until only one answer fits, then trim
+    local pool = {}
+    for p = 1, n do
+        for i = 1, n do
+            pool[#pool + 1] = { t = "has", cat = 1, p = p, i = i, yes = sa[p] == i }
+            pool[#pool + 1] = { t = "has", cat = 2, p = p, i = i, yes = sb[p] == i }
+        end
+    end
+    for i = 1, n do
+        for j = 1, n do
+            local owner
+            for p = 1, n do if sa[p] == i then owner = p end end
+            pool[#pool + 1] = { t = "cross", i = i, j = j, yes = sb[owner] == j }
+        end
+    end
+    -- prefer "doesn't" and cross clues: they make it a puzzle rather than a list
+    local weighted = {}
+    for _, c in ipairs(pool) do
+        if not c.yes or c.t == "cross" then weighted[#weighted + 1] = c end
+    end
+    for _, c in ipairs(pool) do if c.yes and c.t == "has" then weighted[#weighted + 1] = c end end
+    shuffle(weighted, r)
+    local Pm = perms(n)
+    local clues = {}
+    for _, c in ipairs(weighted) do
+        clues[#clues + 1] = c
+        if countSolutions(clues, n, Pm, 2) == 1 then break end
+    end
+    -- drop any clue that isn't needed
+    local i = 1
+    while i <= #clues do
+        local c = table.remove(clues, i)
+        if countSolutions(clues, n, Pm, 2) == 1 then -- not needed
+        else table.insert(clues, i, c); i = i + 1 end
+    end
+    local text = {}
+    for _, c in ipairs(clues) do
+        if c.t == "has" then
+            local T = c.cat == 1 and A or B
+            local it = c.cat == 1 and ai[c.i] or bi[c.i]
+            text[#text + 1] = people[c.p] .. " " .. (c.yes and T.yes or T.no) .. " " .. it .. "."
+        else
+            text[#text + 1] = "The one who " .. A.yes .. " " .. ai[c.i] .. " " .. (c.yes and B.yes or B.no) .. " " .. bi[c.j] .. "."
+        end
+    end
+    local answer = {}
+    for p = 1, n do answer[p] = { sa[p], sb[p] } end
+    return {
+        people = people, cats = { A.name, B.name }, items = { ai, bi },
+        clues = text, answer = answer, n = n,
+    }
+end
+
 -- ---------- Which puzzle today ----------
 
-P.NAMES = { sudoku = "Sudoku", five = "Word", sprint = "Maths sprint", number = "Make the number" }
+P.NAMES = { sudoku = "Sudoku", five = "Word", sprint = "Maths sprint", number = "Make the number", logic = "Logic grid" }
 P.ABOUT = {
     sudoku = "fill the grid so every row, column and box has 1 to 9",
     five = "guess the five-letter word in six tries",
     sprint = "quick sums against the clock",
     number = "use four numbers to hit the target",
+    logic = "a small deduction puzzle",
 }
 
 -- how long each takes, by the time she has (minutes)
@@ -287,6 +403,7 @@ function P.fits(kind, mins)
     if kind == "five" then return mins >= 2 end
     if kind == "number" then return mins >= 2 end
     if kind == "sudoku" then return mins >= 5 end
+    if kind == "logic" then return mins >= 5 end
     return true
 end
 
@@ -301,7 +418,7 @@ function P.pick(mins, history, skip)
     local last = {}
     for i, h in ipairs(history or {}) do if not last[h.kind] then last[h.kind] = i end end
     local best, best_age
-    for _, k in ipairs({ "sudoku", "five", "number", "sprint" }) do
+    for _, k in ipairs({ "logic", "sudoku", "five", "number", "sprint" }) do
         if P.fits(k, mins) and k ~= skip then
             local age = last[k] or 999
             if not best or age > best_age then best, best_age = k, age end

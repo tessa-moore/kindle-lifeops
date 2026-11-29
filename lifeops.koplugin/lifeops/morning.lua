@@ -635,7 +635,7 @@ function Morning:drawFront()
     y = y + px(20)
     local rh = px(28)
     -- one row per step, in her order (gratitude and affirmations share a row when they're next to each other)
-    local LABELS = { puzzle = "Puzzle: Sudoku, word or maths", word = "Word of the day", good_thing = "One good thing",
+    local LABELS = { puzzle = "Puzzle: Sudoku, word, logic or maths", word = "Word of the day", good_thing = "One good thing",
         day = "Your day", gratitude = "Gratitude", affirmations = "Affirmations", reading = "Reading" }
     local rows = {}
     local i = 1
@@ -790,7 +790,7 @@ function Morning:puzzleStreak(hist)
     return n
 end
 
-local THE = { sudoku = "a Sudoku", five = "the word puzzle", sprint = "a maths sprint", number = "Make the number" }
+local THE = { sudoku = "a Sudoku", five = "the word puzzle", sprint = "a maths sprint", number = "Make the number", logic = "a logic grid" }
 
 function Morning:why(kind, mins, hist)
     local last, week = nil, {}

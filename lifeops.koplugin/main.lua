@@ -1,0 +1,309 @@
+--[[
+Life Ops for KOReader (Tessa's Kindle).
+
+Phase 1: the sync engine.
+  - On wake, if a sync is due, Wi-Fi comes on, the sync runs, Wi-Fi goes off.
+  - "Sync now" and a dry-run test live in the Tools menu under Life Ops.
+  - Sends reading (books, sittings, highlights) and any queued Today entries,
+    then fetches stats and the Today bundle for this part of the day.
+]]
+local InfoMessage = require("ui/widget/infomessage")
+local NetworkMgr = require("ui/network/manager")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local logger = require("logger")
+local _ = require("gettext")
+
+local Event = require("ui/event")
+local Api = require("lifeops/api")
+local Chrome = require("lifeops/chrome")
+local Lock = require("lifeops/lockscreen")
+local Updater = require("lifeops/updater")
+local Collect = require("lifeops/collect")
+local Core = require("lifeops/core")
+local Store = require("lifeops/store")
+
+local busy = false -- one sync at a time, across FileManager and Reader
+
+local LifeOps = WidgetContainer:extend{
+    name = "lifeops", -- (also in _meta for older KOReader)
+    is_doc_only = false,
+}
+
+function LifeOps:init()
+    self.ui.menu:registerToMainMenu(self)
+    self:patchScreensaver()
+end
+
+function LifeOps:lockOn() return G_reader_settings:nilOrTrue("lifeops_lock") end
+
+-- Swap KOReader's sleep screen for ours, drawn fresh each time it sleeps.
+function LifeOps:patchScreensaver()
+    local Screensaver = require("ui/screensaver")
+    if Screensaver._lifeops_patched then return end
+    Screensaver._lifeops_patched = true
+    local orig_setup = Screensaver.setup
+    Screensaver.setup = function(ss, ...)
+        orig_setup(ss, ...)
+        if not ss.ui or not G_reader_settings:nilOrTrue("lifeops_lock") then return end
+        local ok, bb = pcall(Lock.render)
+        if ok and bb then
+            ss.screensaver_type = "random_image"
+            ss.image = bb
+            ss.image_file = nil
+            ss.screensaver_background = "white"
+            ss.show_message = false
+        else
+            logger.warn("LifeOps: lock screen not drawn", bb)
+        end
+    end
+end
+
+-- remember where she is, for the lock screen's "Chapter 9: The Dock"
+function LifeOps:rememberChapter()
+    if not self.chrome or not self.ui.doc_settings then return end
+    local md5 = self.ui.doc_settings:readSetting("partial_md5_checksum")
+    if not md5 then return end
+    local ok, info = pcall(self.chrome.pageInfo, self.chrome)
+    if ok and info and info.chapter then
+        local ch = Store.read("chapters", {})
+        ch[md5] = info.chapter
+        Store.write("chapters", ch)
+    end
+end
+
+function LifeOps:onSuspend() self:rememberChapter() end
+
+function LifeOps:chromeOn() return G_reader_settings:nilOrTrue("lifeops_chrome") end
+
+-- Reader opened: draw the designed top and bottom lines
+function LifeOps:onReaderReady()
+    if not self.ui.view then return end
+    Lock.saveCover(self.ui)
+    self.chrome = Chrome.new(self)
+    self.ui.view:registerViewModule("lifeops_chrome", self.chrome)
+    if os.getenv("LIFEOPS_DEBUG_LOCK") then -- test hook (desktop only)
+        UIManager:scheduleIn(3, function()
+            self:rememberChapter()
+            local ok, bb = pcall(Lock.render)
+            if ok then bb:writePNG(os.getenv("LIFEOPS_DEBUG_LOCK")) else logger.err("LOCKTEST", bb) end
+        end)
+    end
+    if self:chromeOn() then
+        self:hideStatusBar()
+        self:fitMargins(false)
+        self.chrome:startClock()
+    end
+end
+
+-- KOReader's own status bar would draw over ours
+function LifeOps:hideStatusBar()
+    local f = self.ui.view and self.ui.view.footer
+    if f and f.mode_list and f.mode ~= f.mode_list.off then
+        f:applyFooterMode(f.mode_list.off)
+        G_reader_settings:saveSetting("reader_footer_mode", f.mode_list.off)
+    end
+end
+
+function LifeOps:onCloseDocument()
+    self:rememberChapter()
+    if self.chrome then self.chrome:stopClock() end
+end
+
+-- make sure the page text never runs into the top or bottom line
+function LifeOps:fitMargins(force)
+    local c = self.ui.document and self.ui.document.configurable
+    if not c or not c.h_page_margins then return end
+    local top, bottom = c.t_page_margin or 0, c.b_page_margin or 0
+    if not force and top >= Chrome.TOP_MARGIN and bottom >= Chrome.BOTTOM_MARGIN then return end
+    c.t_page_margin = math.max(top, Chrome.TOP_MARGIN)
+    c.b_page_margin = math.max(bottom, Chrome.BOTTOM_MARGIN)
+    c.sync_t_b_page_margins = 0
+    self.ui:handleEvent(Event:new("SetPageMargins",
+        { c.h_page_margins[1], c.t_page_margin, c.h_page_margins[2], c.b_page_margin }))
+end
+
+local function toast(text, secs)
+    UIManager:show(InfoMessage:new{ text = text, timeout = secs or 2 })
+end
+
+function LifeOps:addToMainMenu(menu_items)
+    menu_items.lifeops = {
+        text = _("Life Ops"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },
+            { text = _("Test connection (saves nothing)"), callback = function() self:sync({ manual = true, dry_run = true }) end },
+            {
+                text = _("Check for updates"),
+                callback = function()
+                    NetworkMgr:runWhenOnline(function()
+                        if not self:checkUpdate(true) then toast(_("You're on the latest version") .. " (v" .. Updater.VERSION .. ")", 3) end
+                    end)
+                end,
+            },
+            { text_func = function() return self:statusLine() end, keep_menu_open = true, callback = function() end },
+            {
+                text = _("My reader top and bottom lines"),
+                checked_func = function() return self:chromeOn() end,
+                callback = function()
+                    G_reader_settings:flipNilOrTrue("lifeops_chrome")
+                    if self.chrome then
+                        if self:chromeOn() then self:hideStatusBar(); self:fitMargins(false); self.chrome:startClock() else self.chrome:stopClock() end
+                        UIManager:setDirty(self.ui.dialog, "ui")
+                    end
+                end,
+            },
+            {
+                text = _("My lock screen"),
+                checked_func = function() return self:lockOn() end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_lock") end,
+            },
+            {
+                text = _("Preview my lock screen"),
+                callback = function()
+                    local ok, bb = pcall(Lock.render)
+                    if ok and bb then
+                        local ImageViewer = require("ui/widget/imageviewer")
+                        UIManager:show(ImageViewer:new{ image = bb, image_disposable = true, with_title_bar = false, fullscreen = true })
+                    else
+                        toast("Couldn't draw it: " .. tostring(bb), 5)
+                    end
+                end,
+            },
+            {
+                text = _("Sync when I wake the Kindle"),
+                checked_func = function() return G_reader_settings:nilOrTrue("lifeops_auto") end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_auto") end,
+            },
+        },
+    }
+end
+
+function LifeOps:statusLine()
+    local st = Store.read("state", {})
+    if not Api.tokens() then return _("No tokens yet: add koreader/lifeops_tokens.txt") end
+    if not st.last_sync then return _("Not synced yet") end
+    local line = os.date("Last sync: %a %I:%M %p", st.last_sync):gsub(" 0", " ")
+    if st.last_error then line = line .. " · " .. st.last_error end
+    return line .. " · v" .. Updater.VERSION
+end
+
+-- Wake: run a sync if one is due. Small delay so the screen redraws first.
+function LifeOps:onResume()
+    if not G_reader_settings:nilOrTrue("lifeops_auto") or not Api.tokens() then return end
+    local due = Core.isDue(Store.read("state", {}), os.time())
+    if due then UIManager:scheduleIn(2, function() self:sync({ auto = true }) end) end
+end
+
+function LifeOps:sync(opts)
+    opts = opts or {}
+    if busy then return end
+    if not Api.tokens() then
+        if opts.manual then toast(_("Life Ops tokens not found.\nCopy lifeops_tokens.txt into the koreader folder."), 5) end
+        return
+    end
+    local wifi_was_on = NetworkMgr:isWifiOn()
+    busy = true
+    if opts.auto then toast(_("Syncing…"), 2) end
+    NetworkMgr:runWhenOnline(function()
+        local ok, err = pcall(function() self:doSync(opts) end)
+        busy = false
+        if not ok then logger.err("LifeOps sync failed", err) end
+        if opts.auto and not wifi_was_on then
+            UIManager:scheduleIn(1, function() NetworkMgr:turnOffWifi() end)
+        end
+    end)
+    -- runWhenOnline may never call back (Wi-Fi refused); don't stay locked
+    UIManager:scheduleIn(90, function() busy = false end)
+end
+
+function LifeOps:doSync(opts)
+    local now = os.time()
+    local state = Store.read("state", {})
+    local since = (state.last_sent or (now - 400 * 86400)) - Core.OVERLAP
+    local report = {}
+
+    -- 1. reading
+    local books, rows, highlights = Collect.gather(since)
+    local body = Core.buildSync(books, rows, highlights, now)
+    body.dry_run = opts.dry_run or false
+    local res, err = Api.sync(body)
+    if not res then
+        state.last_error = err
+        Store.write("state", state)
+        if opts.manual then toast(_("Sync failed: ") .. tostring(err), 4) end
+        return
+    end
+    if opts.dry_run then
+        table.insert(report, string.format("Would send %d books, %d sittings, %d highlights",
+            res.would_books_upserted or 0, res.would_sessions_inserted or 0, res.would_highlights_inserted or 0))
+    else
+        state.last_sent = now
+        table.insert(report, string.format("%d books · %d sittings", res.books_upserted or 0, res.sessions_inserted or 0))
+    end
+
+    -- 2. Today entries written on the Kindle
+    local queue = Store.queue()
+    if #queue > 0 then
+        local chunk = {}
+        for i = 1, math.min(#queue, 200) do chunk[i] = queue[i] end
+        local r = Api.entries({ device = "kindle-pw6", dry_run = opts.dry_run or false, entries = chunk })
+        if r and not opts.dry_run then
+            local ids = {}
+            for _, e in ipairs(chunk) do table.insert(ids, e.id) end
+            Store.dropSent(ids) -- saved, duplicate or rejected: none should be resent unchanged
+            table.insert(report, string.format("%d entries", r.saved or 0))
+        end
+    end
+
+    if opts.dry_run then
+        toast(_("Connection OK.\n") .. table.concat(report, "\n"), 5)
+        return
+    end
+
+    -- 3. stats for home and lock screens
+    local stats = Api.stats()
+    if stats then Store.write("stats", stats) end
+
+    -- 4. the Today bundle for this part of the day
+    local part = Core.part(now)
+    local prev = Store.read("today-" .. part, {})
+    local have = part == "daytime" and prev.date == Core.logicalDate(now) and type(prev.edition) == "table"
+        and prev.edition.version or nil
+    local today = Api.today(part, have)
+    if today then
+        if today.edition == "unchanged" then today.edition = prev.edition end
+        Store.write("today-" .. part, today)
+        state.fetched = state.fetched or {}
+        state.fetched[Core.logicalDate(now) .. ":" .. part] = now
+        -- forget fetch marks older than a week
+        for k in pairs(state.fetched) do
+            if k:sub(1, 10) < os.date("%Y-%m-%d", now - 7 * 86400) then state.fetched[k] = nil end
+        end
+    end
+
+    state.last_sync = now
+    state.last_error = nil
+    Store.write("state", state)
+
+    -- 5. a newer version of this plugin? install it and restart
+    if self:checkUpdate(opts.manual) then return end
+    if opts.manual then toast(_("Synced.\n") .. table.concat(report, "\n"), 3) end
+end
+
+-- true when an update was installed (KOReader is about to restart)
+function LifeOps:checkUpdate(loud)
+    local ok, res, version, notes = pcall(Updater.run)
+    if ok and res == "updated" then
+        local msg = _("Kindle updated") .. " (v" .. tostring(version) .. ")" .. (notes and ("\n" .. notes) or "") .. _("\nRestarting…")
+        UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
+        UIManager:scheduleIn(3, function() UIManager:restartKOReader() end)
+        return true
+    end
+    if loud and ok and res == "current" then return false end
+    if not ok or not res then logger.warn("LifeOps: update check failed", res, version) end
+    return false
+end
+
+return LifeOps

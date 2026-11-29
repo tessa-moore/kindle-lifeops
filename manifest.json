@@ -1,0 +1,27 @@
+{
+ "version": 3,
+ "notes": "Lock screen and self-updates",
+ "plugin": [
+  "_meta.lua",
+  "lifeops/api.lua",
+  "lifeops/chrome.lua",
+  "lifeops/collect.lua",
+  "lifeops/core.lua",
+  "lifeops/localstats.lua",
+  "lifeops/lockscreen.lua",
+  "lifeops/store.lua",
+  "lifeops/updater.lua",
+  "lifeops/version.lua",
+  "main.lua"
+ ],
+ "fonts": [
+  "CormorantGaramond-Italic.ttf",
+  "CormorantGaramond-Medium.ttf",
+  "CormorantGaramond-Regular.ttf",
+  "CormorantGaramond-SemiBold.ttf",
+  "DMSans-Medium.ttf",
+  "DMSans-Regular.ttf",
+  "DMSans-SemiBold.ttf",
+  "PlayfairDisplay-Italic.ttf"
+ ]
+}

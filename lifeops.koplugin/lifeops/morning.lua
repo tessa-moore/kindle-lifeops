@@ -62,6 +62,12 @@ end
 
 function Morning:saveMorning() Today.save(self.s) end
 
+-- the morning's check-ins, unless they're switched off in Life Ops' morning steps
+function Morning:dueCheckins()
+    if not Today.checkinsOn() then return {} end
+    return Today.checkins(self.bundle, self.s)
+end
+
 -- new bundle from a sync: redraw with it
 function Morning:reload()
     self.bundle = Today.bundle(os.time())
@@ -123,12 +129,12 @@ function Morning:puzzleEnded(solved, result)
     Today.mark(self.s, "puzzle", "done")
 end
 
+-- the next step in her order (self.steps follows Life Ops' morning_steps)
 function Morning:nextAfter(id)
-    local order = { "puzzle", "word", "good_thing", "day", "gratitude", "affirmations" }
     local seen = false
-    for _, o in ipairs(order) do
-        if seen and self:stepIndex(o) then return o end
-        if o == id then seen = true end
+    for _, st in ipairs(self.steps) do
+        if seen and st.id ~= "reading" then return st.id end
+        if st.id == id then seen = true end
     end
     return "reading"
 end
@@ -144,7 +150,8 @@ end
 function Morning:onPageSwipe(dir)
     if self.page == "habits" and self:habitsSwipe(dir) then return end
     if self.editing or dir ~= "east" then return end
-    local order = { "front", "time", "puzzle", "word", "good_thing", "day", "gratitude", "affirmations" }
+    local order = { "front", "time" }
+    for _, st in ipairs(self.steps) do if st.id ~= "reading" then order[#order + 1] = st.id end end
     local cur = self.page == "play" and "puzzle" or self.page
     for i = #order, 2, -1 do
         if order[i] == cur then
@@ -305,7 +312,7 @@ end
 function Morning:drawCheckins()
     local x, w = px(24), self.W - px(48)
     local y = px(22)
-    local due = Today.checkins(self.bundle, self.s)
+    local due = self:dueCheckins()
     if #due == 0 then return self:go("time") end
     local pages = self:checkinPages(due)
     local n = #pages
@@ -332,7 +339,7 @@ function Morning:drawCheckins()
         -- anything left unanswered on this page counts as dismissed for today
         Today.dismiss(self.s, list)
         Today.save(self.s)
-        if last or #Today.checkins(self.bundle, self.s) == 0 then self:go("time")
+        if last or #self:dueCheckins() == 0 then self:go("time")
         else self.ci_page = self.ci_page + 1; self:refresh(true) end
     end)
     self:link("Dismiss for today", by + px(78), function()
@@ -596,7 +603,7 @@ function Morning:drawFront()
     self:text("Good morning, Tessa. Here's your quiet start.", self.F.ital, x, y, self:grey(), w)
     y = y + px(26)
 
-    local due = Today.checkins(self.bundle, self.s)
+    local due = self:dueCheckins()
     self.front_checkins = { due[1], due[2] }
     if due[1] then
         local top = y
@@ -627,14 +634,22 @@ function Morning:drawFront()
     self:kicker("Inside this morning", x, y)
     y = y + px(20)
     local rh = px(28)
-    local rows = {
-        { "Puzzle: Sudoku, word or maths", { "puzzle" }, "puzzle" },
-        { "Word of the day", { "word" }, "word" },
-        { "One good thing", { "good_thing" }, "good_thing" },
-        { "Your day", { "day" }, "day" },
-        { "Gratitude & affirmations", { "gratitude", "affirmations" }, "gratitude" },
-        { "Reading", { "reading" }, "reading" },
-    }
+    -- one row per step, in her order (gratitude and affirmations share a row when they're next to each other)
+    local LABELS = { puzzle = "Puzzle: Sudoku, word or maths", word = "Word of the day", good_thing = "One good thing",
+        day = "Your day", gratitude = "Gratitude", affirmations = "Affirmations", reading = "Reading" }
+    local rows = {}
+    local i = 1
+    while i <= #self.steps do
+        local id = self.steps[i].id
+        local nxt = self.steps[i + 1] and self.steps[i + 1].id
+        if id == "gratitude" and nxt == "affirmations" then
+            rows[#rows + 1] = { "Gratitude & affirmations", { "gratitude", "affirmations" }, "gratitude" }
+            i = i + 2
+        else
+            rows[#rows + 1] = { LABELS[id] or id, { id }, id }
+            i = i + 1
+        end
+    end
     local hl = type(self.bundle.habits) == "table" and self.bundle.habits or {}
     if #hl > 0 then
         local _, nd, tot = self:habitList()
@@ -689,14 +704,15 @@ end
 function Morning:begin()
     self:commitCheckins(self.front_checkins)
     if self.s.started then
-        for _, id in ipairs({ "puzzle", "word", "good_thing", "day", "gratitude", "affirmations" }) do
-            if self:stepIndex(id) and not self.s.steps[id] then
+        for _, st in ipairs(self.steps) do
+            local id = st.id
+            if id ~= "reading" and not self.s.steps[id] then
                 return self:go(id == "puzzle" and self.s.pz and not self.s.pz.finished and "play" or id)
             end
         end
         return self:startReading()
     end
-    if #Today.checkins(self.bundle, self.s) > 0 then return self:go("checkins") end
+    if #self:dueCheckins() > 0 then return self:go("checkins") end
     self:go("time")
 end
 
@@ -744,7 +760,9 @@ function Morning:drawTime()
     self:bigButton("Start · " .. self.s.plan.mins .. " minutes", nil, by + px(40), function()
         self.s.started = true
         Today.save(self.s)
-        self:go(self:stepIndex("puzzle") and "puzzle" or self:nextAfter("puzzle"))
+        local first = self.steps[1] and self.steps[1].id or "reading"
+        if first == "reading" then return self:startReading() end
+        self:go(first)
     end)
 end
 

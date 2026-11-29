@@ -48,6 +48,9 @@ local LifeOps = WidgetContainer:extend{
     is_doc_only = false,
 }
 
+-- Life Ops' day-part times, from the last bundle
+pcall(function() Core.setParts((Store.read("kindle-settings", {}) or {}).parts) end)
+
 function LifeOps:init()
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
@@ -701,6 +704,10 @@ function LifeOps:doSync(opts)
         and prev.edition.version or nil
     local today = Api.today(part, have)
     if today then
+        if type(today.settings) == "table" then
+            Store.write("kindle-settings", today.settings)
+            Core.setParts(today.settings.parts)
+        end
         if today.edition == "unchanged" then today.edition = prev.edition end
         Store.write("today-" .. part, today)
         state.fetched = state.fetched or {}

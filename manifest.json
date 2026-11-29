@@ -1,6 +1,6 @@
 {
- "version": 18,
- "notes": "Ticked habits stay visible after a sync, in Life Ops' order, with All / To do / Done filters.",
+ "version": 19,
+ "notes": "The Kindle now follows your Life Ops settings: when morning, daytime and night start, and your morning steps in your order (switched-off steps, including check-ins, are left out).",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

@@ -29,9 +29,36 @@ function Today.bundle(now)
 end
 
 -- the steps that can run today (a step with no content from Life Ops drops out)
+-- the morning in her order from Life Ops (settings.morning_steps), switched-off steps left out.
+-- Reading always closes the morning, since it opens the book.
+local LIFEOPS_ID = { your_day = "day" }
+function Today.order()
+    local st = Store.read("kindle-settings", {})
+    local steps = type(st.morning_steps) == "table" and st.morning_steps or nil
+    if not steps then return nil end
+    local by_id = {}
+    for _, s in ipairs(Today.STEPS) do by_id[s.id] = s end
+    local out, seen = {}, {}
+    for _, m in ipairs(steps) do
+        local id = LIFEOPS_ID[m.id] or m.id
+        if by_id[id] and id ~= "reading" and m.on ~= false then out[#out + 1] = by_id[id]; seen[id] = true end
+        if id == "reading" and m.on == false then out.no_reading = true end
+    end
+    if not out.no_reading then out[#out + 1] = by_id.reading end
+    return out
+end
+
+function Today.checkinsOn()
+    local st = Store.read("kindle-settings", {})
+    for _, m in ipairs(type(st.morning_steps) == "table" and st.morning_steps or {}) do
+        if m.id == "checkins" then return m.on ~= false end
+    end
+    return true
+end
+
 function Today.steps(bundle, plan)
     local list = {}
-    for _, s in ipairs(Today.STEPS) do
+    for _, s in ipairs(Today.order() or Today.STEPS) do
         local ok = true
         if s.id == "word" then ok = type(bundle.word_of_the_day) == "table" and bundle.word_of_the_day.word ~= nil end
         if s.id == "good_thing" then ok = type(bundle.good_thing) == "table" and bundle.good_thing.headline ~= nil end

@@ -139,9 +139,22 @@ function Core.logicalDate(ts)
     return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
 end
 
+-- Life Ops' settings.parts: { morning = "05:00", daytime = "10:00", night = "21:00" }
+function Core.setParts(parts)
+    if type(parts) ~= "table" then return end
+    local out = {}
+    for _, k in ipairs({ "morning", "daytime", "night" }) do
+        local h, m = tostring(parts[k] or ""):match("^(%d+):(%d+)")
+        if not h then return end
+        out[k] = tonumber(h) + tonumber(m) / 60
+    end
+    if out.morning < out.daytime and out.daytime < out.night then Core.PARTS = out end
+end
+
 function Core.part(ts, parts)
     parts = parts or Core.PARTS
-    local h = os.date("*t", ts).hour
+    local t = os.date("*t", ts)
+    local h = t.hour + t.min / 60
     if h >= parts.night or h < parts.morning then return "night" end
     if h >= parts.daytime then return "daytime" end
     return "morning"

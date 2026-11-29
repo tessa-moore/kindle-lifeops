@@ -1,6 +1,6 @@
 {
- "version": 6,
- "notes": "Fixed: updates couldn't install on the Kindle; home folder now your books",
+ "version": 7,
+ "notes": "Tap the title on the home screen (or swipe down from the top) for KOReader's menu. Search stays on your home screen. The house icon and Life Ops > Open my home screen bring it back.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

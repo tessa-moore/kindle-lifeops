@@ -154,7 +154,7 @@ end
 
 function Home:masthead(x, y, w)
     local _, h = self:text("The Reading Room", self.F.mast, x, y)
-    self:hit(x, y, w - px(50), h, nil) -- long-press handled in onHold
+    self:hit(x, y, w - px(50), h, function() self:showMenu() end) -- tap: KOReader's menu; hold: file browser
     self.mast_rect = { x = x, y = y, w = w - px(50), h = h }
     -- search circle
     local d = px(38)
@@ -391,10 +391,16 @@ function Home:open(file)
     ReaderUI:showReader(file)
 end
 
+-- KOReader's search opens over the home screen; closing it comes back here
 function Home:search()
-    self:close()
     local fm = require("apps/filemanager/filemanager").instance
     if fm and fm.filesearcher then fm.filesearcher:onShowFileSearch() end
+end
+
+-- KOReader's own menu (settings, tools, Life Ops…) over the home screen
+function Home:showMenu()
+    local fm = require("apps/filemanager/filemanager").instance
+    if fm and fm.menu then fm.menu:onShowMenu() end
 end
 
 function Home:close()
@@ -428,6 +434,7 @@ function Home:onHold(_, ges)
 end
 
 function Home:onSwipe(_, ges)
+    if ges.direction == "south" and ges.pos.y < Screen:getHeight() / 8 then self:showMenu(); return true end
     if ges.direction == "west" then self:turn(1)
     elseif ges.direction == "east" then self:turn(-1) end
     return true

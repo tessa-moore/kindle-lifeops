@@ -34,6 +34,8 @@ local LifeOps = WidgetContainer:extend{
 function LifeOps:init()
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
+    pcall(self.patchFileManagerHome, self)
+    if self.ui.file_chooser or not self.ui.document then LifeOps._instance_fm = self end
     pcall(fixHomeDir)
     -- the file browser just opened (start-up, or a book was closed): show home on top
     if not self.ui.document and self:homeOn() then
@@ -78,6 +80,21 @@ end
 function LifeOps:lockOn() return G_reader_settings:nilOrTrue("lifeops_lock") end
 
 -- Swap KOReader's sleep screen for ours, drawn fresh each time it sleeps.
+-- the house icon in KOReader's file browser calls FileManager:onHome directly
+function LifeOps:patchFileManagerHome()
+    local FileManager = require("apps/filemanager/filemanager")
+    if FileManager._lifeops_patched then return end
+    FileManager._lifeops_patched = true
+    local orig = FileManager.onHome
+    FileManager.onHome = function(fm, ...)
+        if G_reader_settings:nilOrTrue("lifeops_home") and LifeOps._instance_fm then
+            LifeOps._instance_fm:showHome()
+            return true
+        end
+        return orig(fm, ...)
+    end
+end
+
 function LifeOps:patchScreensaver()
     local Screensaver = require("ui/screensaver")
     if Screensaver._lifeops_patched then return end
@@ -175,6 +192,11 @@ function LifeOps:addToMainMenu(menu_items)
         text = _("Life Ops"),
         sorting_hint = "tools",
         sub_item_table = {
+            { text = _("Open my home screen"), callback = function()
+                local me = LifeOps._instance_fm or self
+                if self.ui.document then self.ui:onClose() end
+                UIManager:nextTick(function() me:showHome() end)
+            end },
             { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },
             { text = _("Test connection (saves nothing)"), callback = function() self:sync({ manual = true, dry_run = true }) end },
             {

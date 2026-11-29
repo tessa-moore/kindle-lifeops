@@ -1,6 +1,6 @@
 {
- "version": 16,
- "notes": "Sync details now checks the Kindle's storage, the send queue and the last update, and logs every habit tick.",
+ "version": 17,
+ "notes": "Fixes entries not being sent: the send queue now saves properly after it has been emptied once.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

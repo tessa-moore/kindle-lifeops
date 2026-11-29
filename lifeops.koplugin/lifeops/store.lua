@@ -12,14 +12,41 @@ local lfs = require("libs/libkoreader-lfs")
 local Store = {}
 Store.DIR = DataStorage:getSettingsDir() .. "/lifeops"
 
--- JSON nulls arrive as a special value that is "true" in Lua; turn them into nil
+-- JSON nulls arrive as a special value that is "true" in Lua; turn them into nil.
+-- Decoded tables also carry a hidden "this was a JSON object/array" tag, and the
+-- JSON writer obeys it: a list that was saved empty ({}) comes back tagged as an
+-- object, and anything added to it later is silently dropped when it's saved
+-- again. That is what emptied the outgoing queue. So the tag comes off here.
 local function denull(v)
     if v == rapidjson.null then return nil end
     if type(v) == "table" then
+        setmetatable(v, nil)
         for k, x in pairs(v) do v[k] = denull(x) end
     end
     return v
 end
+
+-- Before saving: lists with gaps (line 2 typed, line 1 empty) would also be
+-- dropped by the JSON writer, so fill the gaps with false.
+local function tidy(v, depth)
+    if type(v) ~= "table" or (depth or 0) > 20 then return v end
+    setmetatable(v, nil)
+    local max, ints, other = 0, 0, false
+    for k in pairs(v) do
+        if type(k) == "number" and k >= 1 and k == math.floor(k) then
+            ints = ints + 1
+            if k > max then max = k end
+        else
+            other = true
+        end
+    end
+    if ints > 0 and not other and max ~= ints and max <= 10000 then
+        for i = 1, max do if v[i] == nil then v[i] = false end end
+    end
+    for k, x in pairs(v) do v[k] = tidy(x, (depth or 0) + 1) end
+    return v
+end
+Store.tidy = tidy
 Store.denull = denull
 
 local function path(name) return Store.DIR .. "/" .. name .. ".json" end
@@ -56,7 +83,7 @@ function Store.write(name, data)
         local ok, err = lfs.mkdir(Store.DIR)
         if not ok then return failed("make folder " .. Store.DIR, err) end
     end
-    local okj, text = pcall(rapidjson.encode, data)
+    local okj, text = pcall(rapidjson.encode, tidy(data))
     if not okj or not text then return failed("encode " .. name, text) end
     local tmp = path(name) .. ".tmp"
     local f, err = io.open(tmp, "w")
@@ -111,20 +138,18 @@ end
 function Store.queue() return Store.read("queue", { entries = {} }).entries or {} end
 
 function Store.enqueue(entry)
-    local q = Store.read("queue", { entries = {} })
-    q.entries = q.entries or {}
-    table.insert(q.entries, entry)
-    Store.write("queue", q)
+    local list = {}
+    for _, e in ipairs(Store.queue()) do list[#list + 1] = e end
+    list[#list + 1] = entry
+    Store.write("queue", { entries = list })
 end
 
 function Store.dropSent(ids)
     local done = {}
     for _, id in ipairs(ids) do done[id] = true end
-    local q = Store.read("queue", { entries = {} })
     local keep = {}
-    for _, e in ipairs(q.entries or {}) do if not done[e.id] then table.insert(keep, e) end end
-    q.entries = keep
-    Store.write("queue", q)
+    for _, e in ipairs(Store.queue()) do if not done[e.id] then keep[#keep + 1] = e end end
+    Store.write("queue", { entries = keep })
 end
 
 return Store

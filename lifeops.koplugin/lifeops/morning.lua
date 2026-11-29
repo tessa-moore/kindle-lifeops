@@ -342,6 +342,77 @@ function Morning:drawCheckins()
     end)
 end
 
+-- ---------- habits (midday and night) ----------
+-- From Life Ops' "habits" list in the bundle. Tap to tick one off; counted habits
+-- (water, say) go up with each tap, and the "−" on the left takes one off.
+-- Every tap is sent to Life Ops as a habit_check entry; the latest one wins.
+
+function Morning:habitState(h)
+    self.s.habits = self.s.habits or {}
+    local st = self.s.habits[h.id]
+    if st then return st end
+    return { done = h.done == true, count = tonumber(h.count) or 0 }
+end
+
+function Morning:setHabit(h, st)
+    self.s.habits = self.s.habits or {}
+    self.s.habits[h.id] = st
+    local fields = { habit_id = h.id, date = self.s.date }
+    if h.target then fields.count = st.count; fields.done = st.count >= tonumber(h.target) else fields.done = st.done end
+    Today.queue("habit_check", fields)
+    Today.save(self.s)
+    self:refresh()
+end
+
+function Morning:habitsBox(x, y, w, max_rows)
+    local list = type(self.bundle.habits) == "table" and self.bundle.habits or {}
+    if #list == 0 then return y end
+    local done_n = 0
+    for _, h in ipairs(list) do
+        local st = self:habitState(h)
+        if (h.target and st.count >= tonumber(h.target)) or (not h.target and st.done) then done_n = done_n + 1 end
+    end
+    local top = y + px(8)
+    local ix, iw = x + px(14), w - px(28)
+    local yy = top + px(18)
+    local gap = px(8)
+    local pw = math.floor((iw - gap) / 2)
+    local ph = px(36)
+    local shown = math.min(#list, (max_rows or 4) * 2)
+    for i = 1, shown do
+        local h = list[i]
+        local st = self:habitState(h)
+        local r, c = math.floor((i - 1) / 2), (i - 1) % 2
+        local bx, by = ix + c * (pw + gap), yy + r * (ph + gap)
+        if h.target then
+            local target = tonumber(h.target)
+            local full = st.count >= target
+            local label = h.name .. "  " .. st.count .. "/" .. target .. (h.unit and (" " .. h.unit) or "")
+            self:button(label, bx, by, pw, ph, full, function()
+                self:setHabit(h, { count = st.count + 1, done = st.count + 1 >= target })
+            end, self.F.small, 18)
+            -- the minus on the left
+            local mw = px(34)
+            self:text("−", self.F.btn, bx + px(12), by + math.floor((ph - self:lineHeight(self.F.btn)) / 2), full and self:bg() or self:fg())
+            self:hit(bx, by, mw, ph, function()
+                if st.count > 0 then self:setHabit(h, { count = st.count - 1, done = st.count - 1 >= target }) end
+            end)
+        else
+            self:button((st.done and "✓ " or "") .. (h.name or ""), bx, by, pw, ph, st.done, function()
+                self:setHabit(h, { done = not st.done, count = st.count })
+            end, self.F.small, 18)
+        end
+    end
+    local rows = math.ceil(shown / 2)
+    yy = yy + rows * (ph + gap) - gap + px(12)
+    if #list > shown then
+        self:text("+" .. (#list - shown) .. " more in Life Ops", self.F.small, ix, yy - px(4), self:grey())
+        yy = yy + px(14)
+    end
+    self:legendBox("Habits · " .. done_n .. " of " .. #list .. " done", x, top, w, yy - top)
+    return yy + px(14)
+end
+
 -- ---------- front page (E_AM_Today) ----------
 
 function Morning:masthead(x, y, w, title, right_text)

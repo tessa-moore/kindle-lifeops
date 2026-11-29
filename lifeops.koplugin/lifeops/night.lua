@@ -42,10 +42,14 @@ end
 function Night:buildSteps()
     local morning = Store.read("morning", {})
     local grat_done = morning.date == self.s.date and morning.steps and morning.steps.gratitude == "done"
-    self.steps = {
+    self.steps = {}
+    if type(self.bundle.habits) == "table" and #self.bundle.habits > 0 then
+        table.insert(self.steps, { id = "habits", title = "Habits", mins = 1 })
+    end
+    for _, st in ipairs({
         { id = "brain_dump", title = "Brain dump", mins = 2 },
         { id = "journal", title = "Your day in words", mins = 3 },
-    }
+    }) do table.insert(self.steps, st) end
     if not grat_done or self.s.steps.gratitude then
         table.insert(self.steps, { id = "gratitude", title = "Gratitude", mins = 1 })
     end
@@ -54,11 +58,12 @@ end
 
 function Night:reload()
     self.bundle = Today.bundleFor("night", os.time())
+    self:buildSteps()
     if self.shown then self:refresh(true) end
 end
 
 function Night:nextAfter(id)
-    local order = { "brain_dump", "journal", "gratitude" }
+    local order = { "habits", "brain_dump", "journal", "gratitude" }
     local seen = false
     for _, o in ipairs(order) do
         if seen and self:stepIndex(o) then return o end
@@ -69,7 +74,7 @@ end
 
 function Night:onPageSwipe(dir)
     if self.editing or dir ~= "east" then return end
-    local order = { "front", "brain_dump", "journal", "gratitude" }
+    local order = { "front", "habits", "brain_dump", "journal", "gratitude" }
     for i = #order, 2, -1 do
         if order[i] == self.page then
             for j = i - 1, 1, -1 do
@@ -132,7 +137,13 @@ function Night:drawFront()
     y = y + px(12)
     self:kicker("Tonight", x, y)
     y = y + px(20)
-    local labels = { brain_dump = "Brain dump", journal = "Today in one line + quick thoughts",
+    local hl = type(self.bundle.habits) == "table" and self.bundle.habits or {}
+    local hdone = 0
+    for _, h in ipairs(hl) do
+        local st = self:habitState(h)
+        if (h.target and st.count >= tonumber(h.target)) or (not h.target and st.done) then hdone = hdone + 1 end
+    end
+    local labels = { habits = "Habits · " .. hdone .. " of " .. #hl .. " done", brain_dump = "Brain dump", journal = "Today in one line + quick thoughts",
         gratitude = "Gratitude, if you skipped it", reading = "Reading, lights low" }
     for _, st in ipairs(self.steps) do
         local how = self.s.steps[st.id]
@@ -147,7 +158,7 @@ function Night:drawFront()
         y = y + px(28)
     end
     local by = self.H - px(110)
-    self:bigButton("Wind down", "Brain dump · your day in words · reading", by, function()
+    self:bigButton("Wind down", (self:stepIndex("habits") and "Habits · " or "") .. "Brain dump · your day in words · reading", by, function()
         self:commitCheckins(self.front_checkins)
         self.s.started = true
         Today.save(self.s)
@@ -161,6 +172,50 @@ function Night:drawFront()
     end)
     local rui = require("apps/reader/readerui").instance
     self:link((rui and rui.document) and "Back to my book" or "Go to my library", by + px(78), function() self:leave() end)
+end
+
+-- ---------- habits: review the day and tick off the rest ----------
+
+function Night:drawHabits()
+    local x, w = px(24), self.W - px(48)
+    local y = self:stepHeader(x, px(22), w)
+    y = self:titleBlock("Today's habits", "saves to Life Ops", "How did today go?", x, y, w)
+    self:para("Tick off anything you did. Counted ones go up with each tap; tap − to take one off.", self.F.body, x, y, w, self:grey())
+    y = y + px(36)
+    local list = type(self.bundle.habits) == "table" and self.bundle.habits or {}
+    local rh = px(52)
+    for i = 1, math.min(#list, 10) do
+        local h = list[i]
+        local st = self:habitState(h)
+        local done = h.target and st.count >= tonumber(h.target) or (not h.target and st.done)
+        local bs = px(26)
+        local by = y + math.floor((rh - bs) / 2)
+        if done then
+            self:fillBox(x, by, bs, bs, self:fg(), 5)
+            self:textCenter("✓", self.F.bodym, x, bs, by + px(3), self:bg())
+        else
+            self:box(x, by, bs, bs, self:fg(), 5, px(1.5))
+        end
+        self:text(h.name or "", self.F.btn, x + bs + px(16), y + math.floor((rh - self:lineHeight(self.F.btn)) / 2), done and self:grey() or self:fg(), w - px(200))
+        if h.target then
+            local target = tonumber(h.target)
+            local bw = px(44)
+            local right = x + w
+            self:button("+", right - bw, y + px(6), bw, rh - px(12), nil, function()
+                self:setHabit(h, { count = st.count + 1, done = st.count + 1 >= target })
+            end, self.F.btn)
+            self:textCenter(st.count .. "/" .. target, self.F.num, right - bw - px(76), px(70), y + px(14))
+            self:button("−", right - 2 * bw - px(80), y + px(6), bw, rh - px(12), nil, function()
+                if st.count > 0 then self:setHabit(h, { count = st.count - 1, done = st.count - 1 >= target }) end
+            end, self.F.btn)
+        else
+            self:hit(x, y, w, rh, function() self:setHabit(h, { done = not st.done, count = st.count }) end)
+        end
+        self:rule(x, y + rh - 1, w, self:line())
+        y = y + rh
+    end
+    if #list > 10 then self:text("+" .. (#list - 10) .. " more in Life Ops", self.F.small, x, y + px(8), self:grey()) end
+    self:footer("Next: brain dump", function() self:advance("done") end, "Skip this one", function() self:advance("skipped") end)
 end
 
 -- ---------- brain dump (T_PM_Top3) ----------
@@ -288,6 +343,7 @@ end
 
 function Night:draw()
     local p = self.page
+    if p == "habits" then return self:drawHabits() end
     if p == "brain_dump" then return self:drawBrainDump() end
     if p == "journal" then return self:drawJournal() end
     if p == "gratitude" then return self:drawGratitude() end

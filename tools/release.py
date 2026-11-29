@@ -13,7 +13,8 @@ for d, _, files in os.walk(os.path.join(root, "lifeops.koplugin")):
         if f.endswith(".lua"):
             plugin.append(os.path.relpath(os.path.join(d, f), os.path.join(root, "lifeops.koplugin")))
 fonts = sorted(f for f in os.listdir(os.path.join(root, "fonts")) if f.endswith(".ttf"))
+data = sorted(f for f in os.listdir(os.path.join(root, "data"))) if os.path.isdir(os.path.join(root, "data")) else []
 notes = os.environ.get("NOTES") or None
-json.dump({"version": new, "notes": notes, "plugin": sorted(plugin), "fonts": fonts},
+json.dump({"version": new, "notes": notes, "plugin": sorted(plugin), "fonts": fonts, "data": data},
           open(os.path.join(root, "manifest.json"), "w"), indent=1)
 print("version", new, "files", len(plugin), "fonts", len(fonts))

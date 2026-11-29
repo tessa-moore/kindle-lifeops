@@ -77,6 +77,12 @@ function Updater.run()
             table.insert(jobs, { url = Updater.RAW .. "fonts/" .. name, tmp = tmp .. "/f/" .. name, dest = dest })
         end
     end
+    for _, name in ipairs(m.data or {}) do
+        local dest = plugin_dir .. "/data/" .. name
+        if lfs.attributes(dest, "mode") ~= "file" then -- big data files (the word list) only once
+            table.insert(jobs, { url = Updater.RAW .. "data/" .. name, tmp = tmp .. "/d/" .. name, dest = dest })
+        end
+    end
     -- 1. download everything
     for _, j in ipairs(jobs) do
         local data, code = get(j.url)
@@ -95,6 +101,24 @@ function Updater.run()
     end
     logger.info("LifeOps: updated to version", m.version)
     return "updated", m.version, m.notes
+end
+
+-- data files listed in the manifest but missing here (e.g. the word list, after an
+-- update made by an older version that didn't know about data files)
+function Updater.ensureData()
+    local text = get(Updater.RAW .. "manifest.json")
+    if not text then return false end
+    local ok, m = pcall(rapidjson.decode, text)
+    if not ok or type(m) ~= "table" then return false end
+    local got = false
+    for _, name in ipairs(m.data or {}) do
+        local dest = Updater.pluginDir() .. "/data/" .. name
+        if lfs.attributes(dest, "mode") ~= "file" then
+            local data = get(Updater.RAW .. "data/" .. name)
+            if data and write(dest, data) then got = true end
+        end
+    end
+    return got
 end
 
 return Updater

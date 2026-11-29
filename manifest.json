@@ -1,6 +1,6 @@
 {
- "version": 10,
- "notes": "The Daily Edition (10 AM to 9 PM) with stories that open in your reading font, the Night Edition (brain dump, your day in words, reading lights low), dark mode and a dark lock screen after 9 PM.",
+ "version": 11,
+ "notes": "Habits to tick off at midday and at night, and spell check on everything you type: misspelled words are underlined, tap one for fixes.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -17,6 +17,7 @@
   "lifeops/morning.lua",
   "lifeops/night.lua",
   "lifeops/puzzles.lua",
+  "lifeops/spell.lua",
   "lifeops/store.lua",
   "lifeops/timer.lua",
   "lifeops/timerui.lua",
@@ -35,5 +36,9 @@
   "DMSans-Regular.ttf",
   "DMSans-SemiBold.ttf",
   "PlayfairDisplay-Italic.ttf"
+ ],
+ "data": [
+  "words-1.txt",
+  "words-LICENSE.txt"
  ]
 }

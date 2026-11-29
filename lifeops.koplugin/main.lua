@@ -469,6 +469,11 @@ function LifeOps:addToMainMenu(menu_items)
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_today") end,
             },
             {
+                text = _("Spell check what I write"),
+                checked_func = function() return G_reader_settings:nilOrTrue("lifeops_spellcheck") end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_spellcheck") end,
+            },
+            {
                 text = _("Dark mode and warm light at night"),
                 checked_func = function() return G_reader_settings:nilOrTrue("lifeops_dark_night") end,
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_dark_night") end,
@@ -610,6 +615,9 @@ function LifeOps:doSync(opts)
     if m and m.shown then pcall(m.reload, m) end
     -- a new edition (or the night's page) may be waiting
     if not (m and m.shown) then UIManager:nextTick(function() self:showTodayIfDue() end) end
+
+    -- the spell-check word list, if it isn't here yet
+    if pcall(Updater.ensureData) then require("lifeops/spell").reset() end
 
     -- 5. a newer version of this plugin? install it and restart
     if self:checkUpdate(opts.manual) then return end

@@ -190,6 +190,7 @@ function Day:drawFront()
         self:box(x, top, w, yy - top)
         y = yy + px(18)
     end
+    y = self:habitsBox(x, y, w, due[1] and 2 or 3)
     local ed = self:edition()
     if ed then
         y = self:lead(ed, x, y, w) + px(14)
@@ -210,7 +211,9 @@ function Day:drawFront()
         if #brief > 0 then table.insert(rows, { "News in brief: " .. names(brief, "section"), sumMins(brief) }) end
         if #inbox > 0 then table.insert(rows, { "From your inbox: " .. names(inbox, "source"), sumMins(inbox) }) end
         if #rest > 0 then table.insert(rows, { names(rest, "section", true), sumMins(rest) }) end
+        local limit = self.H - px(120)
         for _, r in ipairs(rows) do
+            if y + px(28) > limit then break end
             self:text(r[1], self.F.body, x, y + px(6), self:fg(), w - px(60))
             self:textRight(math.max(1, r[2]) .. " min", self.F.small, x + w, y + px(8), self:grey())
             self:rule(x, y + px(27), w, TRACK)

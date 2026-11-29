@@ -340,16 +340,87 @@ function Canvas:field(id, x, y, w, h, value, placeholder, on_commit, opts)
     else
         self:box(x, y, w, h, (editing or has) and self:fg() or self:line(), opts.radius or 10, thick)
     end
-    local shown = has and text or (editing and "" or (placeholder or ""))
-    if editing then shown = shown .. "|" end
     local lines = math.max(1, math.floor((h - px(12)) / (self:lineHeight(self.F.body) * 1.15)))
     local bf = opts.underline and self.F.btn or self.F.body
-    self:para(shown, bf, x + pad, y + top, w - 2 * pad, (has or editing) and self:fg() or self:grey(), lines)
     self.fields = self.fields or {}
     self.fields[id] = { x = x, y = y, w = w, h = h }
+    -- tapping the box starts typing; tapping an underlined word (added after, so it wins) offers fixes
     if not editing then
         self:hit(x, y, w, h, function() self:startEdit(id, value, on_commit, opts) end)
     end
+    if has or editing then
+        self:fieldText(id, text or "", bf, x + pad, y + top, w - 2 * pad, lines, editing, on_commit)
+    else
+        self:para(placeholder or "", bf, x + pad, y + top, w - 2 * pad, self:grey(), lines)
+    end
+end
+
+-- the typed text, wrapped by hand so misspelled words can be underlined and tapped
+function Canvas:fieldText(id, text, f, x, y, w, max_lines, editing, on_commit)
+    local Spell = require("lifeops/spell")
+    local bad = {}
+    for _, m in ipairs(Spell.check(text)) do bad[m.s] = m end
+    local lh = math.floor(self:lineHeight(f) * 1.15)
+    local space = self:width(" ", f)
+    local cx, line = x, 1
+    local i = 1
+    local function newline() line = line + 1; cx = x end
+    while i <= #text do
+        local c = text:sub(i, i)
+        if c == "\n" then newline(); i = i + 1
+        elseif c == " " then cx = cx + space; i = i + 1
+        else
+            local s, e = text:find("[^ \n]+", i)
+            local word = text:sub(s, e)
+            local ww = self:width(word, f)
+            if cx > x and cx + ww > x + w then newline() end
+            if line > max_lines then break end
+            local wy = y + (line - 1) * lh
+            self:text(word, f, cx, wy, self:fg(), w)
+            -- underline a misspelled word (it starts at s; trailing punctuation isn't part of it)
+            local m = bad[s]
+            if m then
+                local mw = self:width(m.word, f)
+                local uy = wy + self:lineHeight(f) - px(1)
+                for dx = 0, mw - 1, px(4) do self.bb:paintRect(cx + dx, uy, math.min(px(2), mw - dx), px(1.5), self:fg()) end
+                if not editing then
+                    local wx, word_text = cx, m.word
+                    self:hit(wx - px(4), wy - px(6), mw + px(8), lh + px(8), function()
+                        self:fixWord(text, m, on_commit)
+                    end)
+                end
+            end
+            cx = cx + ww
+            i = e + 1
+        end
+    end
+    if editing and line <= max_lines then
+        self.bb:paintRect(cx + px(1), y + (line - 1) * lh + px(2), px(1.5), self:lineHeight(f) - px(3), self:fg())
+    end
+end
+
+-- tap an underlined word: pick a fix, keep it, or add it to the dictionary
+function Canvas:fixWord(text, m, on_commit)
+    local Spell = require("lifeops/spell")
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dlg
+    local function replace(w)
+        UIManager:close(dlg)
+        local new = text:sub(1, m.s - 1) .. w .. text:sub(m.e + 1)
+        if on_commit then on_commit(new) end
+        self:refresh()
+    end
+    local rows = {}
+    for _, sug in ipairs(Spell.suggest(m.word, 4)) do
+        table.insert(rows, { { text = sug, callback = function() replace(sug) end } })
+    end
+    if #rows == 0 then table.insert(rows, { { text = "No suggestions", enabled = false } }) end
+    table.insert(rows, {
+        { text = "Add “" .. m.word .. "” to my words", callback = function() UIManager:close(dlg); Spell.add(m.word); self:refresh() end },
+        { text = "Keep", callback = function() UIManager:close(dlg) end },
+    })
+    dlg = ButtonDialog:new{ title = "“" .. m.word .. "”", title_align = "center", buttons = rows }
+    UIManager:show(dlg)
 end
 
 local function dropLastChar(s)

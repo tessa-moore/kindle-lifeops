@@ -348,22 +348,29 @@ end
 -- (water, say) go up with each tap, and the "−" on the left takes one off.
 -- Every tap is sent to Life Ops as a habit_check entry; the latest one wins.
 
+-- today's ticks, shared by the morning, midday and night pages (and kept after a
+-- sync, so what she ticked stays ticked even before Life Ops has caught up)
+local function ticks(date)
+    local t = Store.read("habit-ticks", {})
+    if t.date ~= date then t = { date = date, ticks = {} } end
+    t.ticks = t.ticks or {}
+    return t
+end
+
 function Morning:habitState(h)
-    self.s.habits = self.s.habits or {}
-    local st = self.s.habits[h.id]
-    if st then return st end
+    local t = ticks(self.s.date).ticks[h.id]
+    if t then return { done = t.done == true, count = tonumber(t.count) or 0 } end
     return { done = h.done == true, count = tonumber(h.count) or 0 }
 end
 
 function Morning:setHabit(h, st)
-    self.s.habits = self.s.habits or {}
-    self.s.habits[h.id] = st
+    local t = ticks(self.s.date)
+    t.ticks[h.id] = { done = st.done, count = st.count, name = h.name, target = h.target, unit = h.unit }
+    Store.write("habit-ticks", t)
     local fields = { habit_id = h.id, date = self.s.date }
     if h.target then fields.count = st.count; fields.done = st.count >= tonumber(h.target) else fields.done = st.done end
-    local e = Today.queue("habit_check", fields)
-    _G.__lifeops_habit_ticks = (_G.__lifeops_habit_ticks or 0) + 1
-    require("lifeops/api").log("habit tick queued: " .. tostring(h.id) .. " (" .. #require("lifeops/store").queue() .. " waiting)")
-    Today.save(self.s)
+    Today.queue("habit_check", fields)
+    require("lifeops/api").log("habit tick queued: " .. tostring(h.id) .. " (" .. #Store.queue() .. " waiting)")
     self:refresh()
 end
 
@@ -381,9 +388,7 @@ function Morning:habitsBox(x, y, w, max_rows)
     local gap = px(8)
     local pw = math.floor((iw - gap) / 2)
     local ph = px(36)
-    self._habit_order = nil
-    local ordered = self:habitList()
-    self._habit_order = nil
+    local ordered = self:habitList("all")
     local shown = math.min(#ordered, (max_rows or 4) * 2)
     for i = 1, shown do
         local h = ordered[i]
@@ -422,26 +427,30 @@ function Morning:habitsBox(x, y, w, max_rows)
 end
 
 -- the full list, a page at a time (there can be dozens): not done first
-function Morning:habitList()
-    local list = type(self.bundle.habits) == "table" and self.bundle.habits or {}
-    local todo, done = {}, {}
+-- all of today's habits in Life Ops' order (plus any she ticked that Life Ops has
+-- since dropped from the list), filtered by All / To do / Done
+function Morning:habitList(filter)
+    local list = {}
+    local seen = {}
+    for _, h in ipairs(type(self.bundle.habits) == "table" and self.bundle.habits or {}) do
+        list[#list + 1] = h
+        seen[h.id] = true
+    end
+    for id, t in pairs(ticks(self.s.date).ticks) do
+        if not seen[id] and t.name then list[#list + 1] = { id = id, name = t.name, done = t.done, target = t.target, unit = t.unit } end
+    end
+    local done_n, out = 0, {}
     for _, h in ipairs(list) do
         local st = self:habitState(h)
         local d = (h.target and st.count >= tonumber(h.target)) or (not h.target and st.done)
-        table.insert(d and done or todo, h)
+        if d then done_n = done_n + 1 end
+        if not filter or filter == "all" or (filter == "done" and d) or (filter == "todo" and not d) then out[#out + 1] = h end
     end
-    -- keep the order steady while she's ticking: sort once per visit
-    if not self._habit_order then
-        self._habit_order = {}
-        for _, h in ipairs(todo) do table.insert(self._habit_order, h) end
-        for _, h in ipairs(done) do table.insert(self._habit_order, h) end
-    end
-    return self._habit_order, #done, #list
+    return out, done_n, #list
 end
 
 function Morning:openHabits()
-    self._habit_order = nil
-    self.hab_page = 1
+    self.hab_page, self.hab_filter = 1, "all"
     self.habits_from = self.page
     self:go("habits")
 end
@@ -466,8 +475,19 @@ function Morning:drawHabitsPage()
         self:textRight(Core.clock(os.time()), self.F.small, x + w, y, self:grey())
         y = y + px(26)
     end
-    local list, ndone, total = self:habitList()
+    self.hab_filter = self.hab_filter or "all"
+    local list, ndone, total = self:habitList(self.hab_filter)
     y = self:titleBlock("Today's habits", ndone .. " of " .. total .. " done", in_flow and "How did today go?" or "Your habits", x, y, w)
+    local cx = x
+    for _, f in ipairs({ { "all", "All " .. total }, { "todo", "To do " .. (total - ndone) }, { "done", "Done " .. ndone } }) do
+        local fw = self:width(f[2], self.F.small) + px(22)
+        self:button(f[2], cx, y - px(4), fw, px(26), self.hab_filter == f[1], function()
+            self.hab_filter, self.hab_page = f[1], 1
+            self:refresh()
+        end, self.F.small, 13)
+        cx = cx + fw + px(8)
+    end
+    y = y + px(32)
     local rh = px(50)
     local room = self.H - px(130) - y - px(30)
     local per = math.max(1, math.floor(room / rh))
@@ -617,9 +637,8 @@ function Morning:drawFront()
     }
     local hl = type(self.bundle.habits) == "table" and self.bundle.habits or {}
     if #hl > 0 then
-        local _, nd = self:habitList()
-        self._habit_order = nil
-        table.insert(rows, 1, { "Habits · " .. nd .. " of " .. #hl .. " done", {}, "habits" })
+        local _, nd, tot = self:habitList()
+        table.insert(rows, 1, { "Habits · " .. nd .. " of " .. tot .. " done", {}, "habits" })
     end
     for _, row in ipairs(rows) do
         local mins, present, all_done, any_skip = 0, false, true, false

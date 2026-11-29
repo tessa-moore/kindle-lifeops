@@ -1,6 +1,6 @@
 {
- "version": 17,
- "notes": "Fixes entries not being sent: the send queue now saves properly after it has been emptied once.",
+ "version": 18,
+ "notes": "Ticked habits stay visible after a sync, in Life Ops' order, with All / To do / Done filters.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

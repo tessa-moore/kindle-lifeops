@@ -138,13 +138,8 @@ function Night:drawFront()
     y = y + px(12)
     self:kicker("Tonight", x, y)
     y = y + px(20)
-    local hl = type(self.bundle.habits) == "table" and self.bundle.habits or {}
-    local hdone = 0
-    for _, h in ipairs(hl) do
-        local st = self:habitState(h)
-        if (h.target and st.count >= tonumber(h.target)) or (not h.target and st.done) then hdone = hdone + 1 end
-    end
-    local labels = { habits = "Habits · " .. hdone .. " of " .. #hl .. " done", brain_dump = "Brain dump", journal = "Today in one line + quick thoughts",
+    local _, hdone, htotal = self:habitList()
+    local labels = { habits = "Habits · " .. hdone .. " of " .. htotal .. " done", brain_dump = "Brain dump", journal = "Today in one line + quick thoughts",
         gratitude = "Gratitude, if you skipped it", reading = "Reading, lights low" }
     for _, st in ipairs(self.steps) do
         local how = self.s.steps[st.id]

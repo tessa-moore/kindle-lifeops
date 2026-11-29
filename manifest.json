@@ -1,6 +1,6 @@
 {
- "version": 4,
- "notes": "Your home screen",
+ "version": 5,
+ "notes": "Fixed: lock and home screens crashed when no reading goal is set",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

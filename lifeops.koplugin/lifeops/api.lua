@@ -80,7 +80,7 @@ local function call(method, path, token, body)
         return nil, msg, code
     end
     if not ok then return nil, "bad answer" end
-    return data
+    return require("lifeops/store").denull(data)
 end
 
 function Api.sync(body) local t = Api.tokens() or {} return call("POST", "kindle-sync", t.write, body) end

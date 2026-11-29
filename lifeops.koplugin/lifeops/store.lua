@@ -12,6 +12,16 @@ local lfs = require("libs/libkoreader-lfs")
 local Store = {}
 Store.DIR = DataStorage:getSettingsDir() .. "/lifeops"
 
+-- JSON nulls arrive as a special value that is "true" in Lua; turn them into nil
+local function denull(v)
+    if v == rapidjson.null then return nil end
+    if type(v) == "table" then
+        for k, x in pairs(v) do v[k] = denull(x) end
+    end
+    return v
+end
+Store.denull = denull
+
 local function path(name) return Store.DIR .. "/" .. name .. ".json" end
 
 function Store.read(name, default)
@@ -20,7 +30,7 @@ function Store.read(name, default)
     local text = f:read("*a")
     f:close()
     local ok, data = pcall(rapidjson.decode, text)
-    if ok and type(data) == "table" then return data end
+    if ok and type(data) == "table" then return denull(data) end
     return default
 end
 

@@ -348,6 +348,7 @@ function Day:drawEdition()
 end
 
 function Day:onPageSwipe(dir)
+    if self.page == "habits" then return self:habitsSwipe(dir) end
     if self.page ~= "edition" then return end
     if dir == "west" and self.ed_page < (self.ed_pages or 1) then self.ed_page = self.ed_page + 1; self:refresh(true)
     elseif dir == "east" then
@@ -366,6 +367,7 @@ end
 
 function Day:draw()
     if self.page == "edition" then return self:drawEdition() end
+    if self.page == "habits" then return self:drawHabitsPage() end
     return self:drawFront()
 end
 

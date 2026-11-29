@@ -142,6 +142,7 @@ function Morning:advance(how)
 end
 
 function Morning:onPageSwipe(dir)
+    if self.page == "habits" and self:habitsSwipe(dir) then return end
     if self.editing or dir ~= "east" then return end
     local order = { "front", "time", "puzzle", "word", "good_thing", "day", "gratitude", "affirmations" }
     local cur = self.page == "play" and "puzzle" or self.page
@@ -378,9 +379,12 @@ function Morning:habitsBox(x, y, w, max_rows)
     local gap = px(8)
     local pw = math.floor((iw - gap) / 2)
     local ph = px(36)
-    local shown = math.min(#list, (max_rows or 4) * 2)
+    self._habit_order = nil
+    local ordered = self:habitList()
+    self._habit_order = nil
+    local shown = math.min(#ordered, (max_rows or 4) * 2)
     for i = 1, shown do
-        local h = list[i]
+        local h = ordered[i]
         local st = self:habitState(h)
         local r, c = math.floor((i - 1) / 2), (i - 1) % 2
         local bx, by = ix + c * (pw + gap), yy + r * (ph + gap)
@@ -406,11 +410,111 @@ function Morning:habitsBox(x, y, w, max_rows)
     local rows = math.ceil(shown / 2)
     yy = yy + rows * (ph + gap) - gap + px(12)
     if #list > shown then
-        self:text("+" .. (#list - shown) .. " more in Life Ops", self.F.small, ix, yy - px(4), self:grey())
+        local more = "See all " .. #list .. " ›"
+        self:textRight(more, self.F.smallm or self.F.small, ix + iw, yy - px(4))
+        self:hit(ix + iw - px(160), yy - px(14), px(170), px(36), function() self:openHabits() end)
         yy = yy + px(14)
     end
     self:legendBox("Habits · " .. done_n .. " of " .. #list .. " done", x, top, w, yy - top)
     return yy + px(14)
+end
+
+-- the full list, a page at a time (there can be dozens): not done first
+function Morning:habitList()
+    local list = type(self.bundle.habits) == "table" and self.bundle.habits or {}
+    local todo, done = {}, {}
+    for _, h in ipairs(list) do
+        local st = self:habitState(h)
+        local d = (h.target and st.count >= tonumber(h.target)) or (not h.target and st.done)
+        table.insert(d and done or todo, h)
+    end
+    -- keep the order steady while she's ticking: sort once per visit
+    if not self._habit_order then
+        self._habit_order = {}
+        for _, h in ipairs(todo) do table.insert(self._habit_order, h) end
+        for _, h in ipairs(done) do table.insert(self._habit_order, h) end
+    end
+    return self._habit_order, #done, #list
+end
+
+function Morning:openHabits()
+    self._habit_order = nil
+    self.hab_page = 1
+    self.habits_from = self.page
+    self:go("habits")
+end
+
+function Morning:habitsSwipe(dir)
+    if dir == "west" and (self.hab_page or 1) < (self.hab_pages or 1) then self.hab_page = self.hab_page + 1; self:refresh(true); return true end
+    if dir == "east" and (self.hab_page or 1) > 1 then self.hab_page = self.hab_page - 1; self:refresh(true); return true end
+    return false
+end
+
+function Morning:drawHabitsPage()
+    local x, w = px(24), self.W - px(48)
+    local in_flow = self.steps and self:stepIndex("habits")
+    local y
+    if in_flow then
+        y = self:stepHeader(x, px(22), w)
+    else
+        y = px(22)
+        local back = "‹ Back"
+        self:text(back, self.F.small, x, y)
+        self:hit(x - px(10), y - px(10), self:width(back, self.F.small) + px(40), px(40), function() self:go(self.habits_from or "front") end)
+        self:textRight(Core.clock(os.time()), self.F.small, x + w, y, self:grey())
+        y = y + px(26)
+    end
+    local list, ndone, total = self:habitList()
+    y = self:titleBlock("Today's habits", ndone .. " of " .. total .. " done", in_flow and "How did today go?" or "Your habits", x, y, w)
+    local rh = px(50)
+    local room = self.H - px(130) - y - px(30)
+    local per = math.max(1, math.floor(room / rh))
+    self.hab_pages = math.max(1, math.ceil(#list / per))
+    self.hab_page = math.min(self.hab_page or 1, self.hab_pages)
+    local first = (self.hab_page - 1) * per
+    for i = first + 1, math.min(#list, first + per) do
+        local h = list[i]
+        local st = self:habitState(h)
+        local done = h.target and st.count >= tonumber(h.target) or (not h.target and st.done)
+        local bs = px(26)
+        local by = y + math.floor((rh - bs) / 2)
+        if done then
+            self:fillBox(x, by, bs, bs, self:fg(), 5)
+            self:textCenter("✓", self.F.bodym, x, bs, by + px(3), self:bg())
+        else
+            self:box(x, by, bs, bs, self:fg(), 5, px(1.5))
+        end
+        self:text(h.name or "", self.F.btn, x + bs + px(16), y + math.floor((rh - self:lineHeight(self.F.btn)) / 2), done and self:grey() or self:fg(), w - px(220))
+        if h.target then
+            local target = tonumber(h.target)
+            local bw = px(44)
+            local right = x + w
+            self:button("+", right - bw, y + px(6), bw, rh - px(12), nil, function()
+                self:setHabit(h, { count = st.count + 1, done = st.count + 1 >= target })
+            end, self.F.btn)
+            self:textCenter(st.count .. "/" .. target, self.F.num, right - bw - px(76), px(70), y + px(13))
+            self:button("−", right - 2 * bw - px(80), y + px(6), bw, rh - px(12), nil, function()
+                if st.count > 0 then self:setHabit(h, { count = st.count - 1, done = st.count - 1 >= target }) end
+            end, self.F.btn)
+        else
+            self:hit(x, y, w, rh, function() self:setHabit(h, { done = not st.done, count = st.count }) end)
+        end
+        self:rule(x, y + rh - 1, w, self:line())
+        y = y + rh
+    end
+    if self.hab_pages > 1 then
+        local label = "‹   Page " .. self.hab_page .. " of " .. self.hab_pages .. "   ›"
+        self:textCenter(label, self.F.small, x, w, y + px(10), self:grey())
+        self:hit(x, y, math.floor(w / 2), px(40), function() self:habitsSwipe("east") end)
+        self:hit(x + math.floor(w / 2), y, math.floor(w / 2), px(40), function() self:habitsSwipe("west") end)
+    end
+    if in_flow then
+        local nxt = self:nextAfter("habits")
+        local label = nxt == "brain_dump" and "Next: brain dump" or "Next"
+        self:footer(label, function() self:advance("done") end, "Skip this one", function() self:advance("skipped") end)
+    else
+        self:footer("Done", function() self:go(self.habits_from or "front") end)
+    end
 end
 
 -- ---------- front page (E_AM_Today) ----------
@@ -509,6 +613,12 @@ function Morning:drawFront()
         { "Gratitude & affirmations", { "gratitude", "affirmations" }, "gratitude" },
         { "Reading", { "reading" }, "reading" },
     }
+    local hl = type(self.bundle.habits) == "table" and self.bundle.habits or {}
+    if #hl > 0 then
+        local _, nd = self:habitList()
+        self._habit_order = nil
+        table.insert(rows, 1, { "Habits · " .. nd .. " of " .. #hl .. " done", {}, "habits" })
+    end
     for _, row in ipairs(rows) do
         local mins, present, all_done, any_skip = 0, false, true, false
         for _, id in ipairs(row[2]) do
@@ -521,7 +631,13 @@ function Morning:drawFront()
                 if how == "skipped" then any_skip = true end
             end
         end
-        if present then
+        if #row[2] == 0 then
+            self:text(row[1], self.F.body, x, y + px(6), self:fg())
+            self:textRight("tick off ›", self.F.small, x + w, y + px(8), self:grey())
+            self:rule(x, y + rh - px(1), w, TRACK)
+            self:hit(x, y, w, rh, function() self:commitCheckins(self.front_checkins); self:openHabits() end)
+            y = y + rh
+        elseif present then
             local how = all_done and "done" or (any_skip and "skipped" or nil)
             self:text(row[1], self.F.body, x, y + px(6), how and self:grey() or self:fg())
             local right = how == "done" and "✓ done" or (how == "skipped" and "skipped" or (mins .. " min"))
@@ -1035,6 +1151,7 @@ function Morning:draw()
     if p == "day" then return self:drawDay() end
     if p == "gratitude" then return self:drawGratitude() end
     if p == "affirmations" then return self:drawAffirmations() end
+    if p == "habits" then return self:drawHabitsPage() end
     return self:drawFront()
 end
 

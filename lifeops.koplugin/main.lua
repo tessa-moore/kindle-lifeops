@@ -27,6 +27,8 @@ local Store = require("lifeops/store")
 local Morning = require("lifeops/morning")
 local Timer = require("lifeops/timer")
 local Today = require("lifeops/today")
+local TimerUI = require("lifeops/timerui")
+local Weather = require("lifeops/weather")
 
 -- KOReader's home folder should be the books folder, not the top of the Kindle
 local function fixHomeDir()
@@ -85,22 +87,79 @@ end
 function LifeOps:setupTimer()
     if LifeOps._timer_ready then return end
     LifeOps._timer_ready = true
-    local function repaint()
+    local Geom = require("ui/geometry")
+    local Screen = require("device").screen
+    local function readerOnTop()
         local rui = require("apps/reader/readerui").instance
-        if rui and rui.document then UIManager:setDirty(rui.dialog, "ui") end
+        if not (rui and rui.document) then return nil end
+        local top = UIManager:getTopmostVisibleWidget()
+        if top ~= rui and top ~= rui.dialog then return nil end
+        return rui
     end
-    Timer.onTick = repaint
-    Timer.onDone = function(t)
-        if t.tag == "morning" then
-            local s = Today.state()
-            Today.mark(s, "reading", "done")
-            Today.finish(s)
+    -- tick: repaint just the bottom strip, where the pill is
+    Timer.onTick = function()
+        local rui = readerOnTop()
+        if rui and LifeOps.chromeOn() then
+            UIManager:setDirty(rui.dialog, function()
+                local h = Screen:scaleBySize(40)
+                return "fast", Geom:new{ x = 0, y = Screen:getHeight() - h, w = Screen:getWidth(), h = h }
+            end)
         end
-        repaint()
-        UIManager:show(InfoMessage:new{
-            text = string.format(_("That's your %d minutes. Keep going if you like."), t.minutes or 0), timeout = 5 })
+    end
+    -- time's up: say so at the next page turn (or now, if no book is open)
+    Timer.onDue = function(t)
+        if G_reader_settings:isTrue("lifeops_timer_flash") then UIManager:setDirty(nil, "flashui") end
+        if not readerOnTop() then LifeOps.showTimeUp() end
     end
     Timer.schedule()
+end
+
+function LifeOps.showTimeUp()
+    local t = Timer.get()
+    if not t.ends or LifeOps._timeup_open then return end
+    LifeOps._timeup_open = true
+    UIManager:show(TimerUI.TimeUp:new{
+        timer = t,
+        on_done = function(finish, pages)
+            LifeOps._timeup_open = false
+            Timer.stop()
+            if t.tag == "morning" then
+                local s = Today.state()
+                Today.mark(s, "reading", "done")
+                Today.finish(s)
+            end
+            if finish then
+                local rui = require("apps/reader/readerui").instance
+                if rui and rui.document then rui:onClose() end
+            end
+            local rui = require("apps/reader/readerui").instance
+            if rui and rui.document then UIManager:setDirty(rui.dialog, "ui") end
+        end,
+    })
+end
+
+-- the timer panel (from the pill, or the menu)
+function LifeOps:showTimerSheet()
+    local mins
+    if self.chrome then
+        local ok, info = pcall(self.chrome.pageInfo, self.chrome)
+        if ok and info then mins = info.mins end
+    end
+    UIManager:show(TimerUI.Sheet:new{
+        chapter_mins = mins,
+        on_change = function() if self.ui.dialog then UIManager:setDirty(self.ui.dialog, "ui") end end,
+    })
+end
+
+-- a page turn: the moment to say the time is up, and to note where the timer started
+function LifeOps:onPageUpdate()
+    if not self.ui.document then return end
+    local t = Timer.get()
+    if not t.ends then return end
+    if not t.start_page then Timer.set("start_page", TimerUI.currentPage()) end
+    if t.due or os.time() >= t.ends then
+        UIManager:nextTick(function() LifeOps.showTimeUp() end)
+    end
 end
 
 
@@ -185,7 +244,7 @@ function LifeOps:onSuspend()
     if m and m.shown then pcall(m.onSuspend, m) end
 end
 
-function LifeOps:chromeOn() return G_reader_settings:nilOrTrue("lifeops_chrome") end
+function LifeOps.chromeOn() return G_reader_settings:nilOrTrue("lifeops_chrome") end
 
 -- Reader opened: draw the designed top and bottom lines
 function LifeOps:onReaderReady()
@@ -193,6 +252,19 @@ function LifeOps:onReaderReady()
     Lock.saveCover(self.ui)
     self.chrome = Chrome.new(self)
     self.ui.view:registerViewModule("lifeops_chrome", self.chrome)
+    -- tap the timer pill (bottom left) for the timer panel; elsewhere taps turn pages as usual
+    if self.ui.registerTouchZones then
+        self.ui:registerTouchZones({ {
+            id = "lifeops_timer_pill",
+            ges = "tap",
+            screen_zone = { ratio_x = 0, ratio_y = 0.95, ratio_w = 0.3, ratio_h = 0.05 },
+            overrides = { "tap_forward", "tap_backward", "readerfooter_tap", "readermenu_tap", "readerconfigmenu_tap" },
+            handler = function()
+                if Timer.running() and self:chromeOn() then self:showTimerSheet(); return true end
+                return false
+            end,
+        } })
+    end
     if os.getenv("LIFEOPS_DEBUG_UPDATE") then -- test hook (desktop only)
         UIManager:scheduleIn(3, function() logger.info("UPDATETEST", self:checkUpdate(true)) end)
     end
@@ -255,6 +327,8 @@ function LifeOps:addToMainMenu(menu_items)
                 local me = LifeOps._instance_fm or self
                 UIManager:nextTick(function() me:showMorning() end)
             end },
+            { text = _("Reading timer"), enabled_func = function() return self.ui.document ~= nil end,
+              callback = function() self:showTimerSheet() end },
             { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },
             { text = _("Test connection (saves nothing)"), callback = function() self:sync({ manual = true, dry_run = true }) end },
             {
@@ -409,6 +483,9 @@ function LifeOps:doSync(opts)
         toast(_("Connection OK.\n") .. table.concat(report, "\n"), 5)
         return
     end
+
+    -- weather for the morning (Open-Meteo, no account needed)
+    pcall(Weather.fetch)
 
     -- 3. stats for home and lock screens
     local stats = Api.stats()

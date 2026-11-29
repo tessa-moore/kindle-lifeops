@@ -1,6 +1,6 @@
 {
- "version": 8,
- "notes": "The Morning Edition: check-ins, puzzle, word of the day, one good thing, your day, gratitude, affirmations and a reading timer. Life Ops > Open my morning to try it any time.",
+ "version": 9,
+ "notes": "The full morning from the designs: how long do you have, today's puzzle (Sudoku, Word, Maths sprint, Make the number), word of the day with a sentence, wonder + one good thing, your day with weather, gratitude and affirmations typed right on the page, the timer pill and the time's-up card. Tap the pill for the reading timer.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -8,6 +8,7 @@
   "lifeops/chrome.lua",
   "lifeops/collect.lua",
   "lifeops/core.lua",
+  "lifeops/games.lua",
   "lifeops/home.lua",
   "lifeops/library.lua",
   "lifeops/localstats.lua",
@@ -16,9 +17,11 @@
   "lifeops/puzzles.lua",
   "lifeops/store.lua",
   "lifeops/timer.lua",
+  "lifeops/timerui.lua",
   "lifeops/today.lua",
   "lifeops/updater.lua",
   "lifeops/version.lua",
+  "lifeops/weather.lua",
   "main.lua"
  ],
  "fonts": [

@@ -29,7 +29,7 @@ function Today.bundle(now)
 end
 
 -- the steps that can run today (a step with no content from Life Ops drops out)
-function Today.steps(bundle)
+function Today.steps(bundle, plan)
     local list = {}
     for _, s in ipairs(Today.STEPS) do
         local ok = true
@@ -39,7 +39,8 @@ function Today.steps(bundle)
         if ok then
             local copy = {}
             for k, v in pairs(s) do copy[k] = v end
-            if s.id == "reading" then copy.mins = Today.readMinutes() end
+            if s.id == "reading" then copy.mins = plan and plan.read or Today.readMinutes() end
+            if s.id == "puzzle" and plan then copy.mins = plan.puzzle end
             table.insert(list, copy)
         end
     end

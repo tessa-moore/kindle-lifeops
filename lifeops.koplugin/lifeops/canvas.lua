@@ -32,11 +32,15 @@ function Canvas.px(v) return math.floor(v * K + 0.5) end
 local px = Canvas.px
 
 local face_cache = {}
+local serif_size = {} -- face -> design size, for serif faces (their numbers get swapped for DM Sans)
 function Canvas.face(file, design, fallback)
     local key = file .. design
     if not face_cache[key] then
         local size = px(design) / (Screen:scaleBySize(1000) / 1000)
         face_cache[key] = Font:getFace(file, size) or Font:getFace(fallback or "cfont", size)
+        if file:find("Cormorant") or file:find("Playfair") then
+            serif_size[face_cache[key]] = { design = design, italic = file:find("Italic") ~= nil }
+        end
     end
     return face_cache[key]
 end
@@ -90,7 +94,61 @@ function Canvas:line() return self.dark and Blitbuffer.gray(10 / 15) or Canvas.L
 
 -- ---------- drawing ----------
 
+-- Numbers are never set in the serif: split "Sunday 29 November" into runs and
+-- draw the digits in DM Sans, sitting on the same baseline.
+local function runs(t)
+    local out = {}
+    local i = 1
+    while i <= #t do
+        local a, b = t:find("%d[%d:.,/%%°]*", i)
+        if not a then table.insert(out, { t:sub(i), false }); break end
+        if a > i then table.insert(out, { t:sub(i, a - 1), false }) end
+        local num = t:sub(a, b)
+        local trail = num:match("[:.,/]+$")
+        if trail then num = num:sub(1, #num - #trail); b = b - #trail end
+        table.insert(out, { num, true })
+        i = b + 1
+    end
+    return out
+end
+
+function Canvas:sansFor(f)
+    local info = serif_size[f]
+    if not info then return nil end
+    return Canvas.face("DMSans-Medium.ttf", math.max(8, info.design * 0.78), "ffont")
+end
+
+function Canvas:baseline(f)
+    self._bl = self._bl or {}
+    if not self._bl[f] then
+        local w = TextWidget:new{ text = "Hg", face = f, padding = 0 }
+        self._bl[f] = w:getBaseline()
+        w:free()
+    end
+    return self._bl[f]
+end
+
 function Canvas:text(t, f, x, y, color, max_w)
+    t = t or ""
+    local sans = self:sansFor(f)
+    if sans and t:find("%d") then
+        local x0 = x
+        local bl = self:baseline(f)
+        local sbl = self:baseline(sans)
+        local h = self:lineHeight(f)
+        for _, r in ipairs(runs(t)) do
+            local rf = r[2] and sans or f
+            local ry = r[2] and (y + bl - sbl) or y
+            local room = max_w and (max_w - (x - x0)) or nil
+            if room and room <= 0 then break end
+            local w = TextWidget:new{ text = r[1], face = rf, fgcolor = color or self:fg(), max_width = room, padding = 0 }
+            local sz = w:getSize()
+            w:paintTo(self.bb, x, ry)
+            w:free()
+            x = x + sz.w
+        end
+        return x - x0, h
+    end
     local w = TextWidget:new{ text = t or "", face = f, fgcolor = color or self:fg(), max_width = max_w, padding = 0 }
     local sz = w:getSize()
     w:paintTo(self.bb, x, y)
@@ -99,6 +157,17 @@ function Canvas:text(t, f, x, y, color, max_w)
 end
 
 function Canvas:width(t, f)
+    t = t or ""
+    local sans = self:sansFor(f)
+    if sans and t:find("%d") then
+        local total = 0
+        for _, r in ipairs(runs(t)) do
+            local w = TextWidget:new{ text = r[1], face = r[2] and sans or f, padding = 0 }
+            total = total + w:getSize().w
+            w:free()
+        end
+        return total
+    end
     local w = TextWidget:new{ text = t or "", face = f, padding = 0 }
     local v = w:getSize().w
     w:free()
@@ -119,6 +188,7 @@ end
 
 -- wrapped text; returns its height. `lines` caps it.
 function Canvas:para(t, f, x, y, w, color, lines, align)
+    if self:sansFor(f) and (t or ""):find("%d") then return self:mpara(t, f, x, y, w, color, lines) end
     local opts = { text = t or "", face = f, width = w, fgcolor = color or self:fg(), bgcolor = self:bg(),
         line_height = 0.15, alignment = align }
     local tb = TextBoxWidget:new(opts)
@@ -132,6 +202,32 @@ function Canvas:para(t, f, x, y, w, color, lines, align)
     tb:paintTo(self.bb, x, y)
     tb:free()
     return h
+end
+
+-- word-wrapped serif text with sans numbers (used by para when there are digits)
+function Canvas:mpara(t, f, x, y, w, color, lines)
+    local lh = math.floor(self:lineHeight(f) * 1.1)
+    local space = self:width(" ", f)
+    local out, cur, curw = {}, {}, 0
+    for para_text in (t .. "\n"):gmatch("(.-)\n") do
+        for word in para_text:gmatch("%S+") do
+            local ww = self:width(word, f)
+            if #cur > 0 and curw + space + ww > w then
+                table.insert(out, table.concat(cur, " ")); cur, curw = {}, 0
+            end
+            table.insert(cur, word)
+            curw = curw + (#cur > 1 and space or 0) + ww
+        end
+        table.insert(out, table.concat(cur, " ")); cur, curw = {}, 0
+    end
+    if lines and #out > lines then
+        local keep = {}
+        for i = 1, lines do keep[i] = out[i] end
+        keep[lines] = keep[lines] .. "…"
+        out = keep
+    end
+    for i, line in ipairs(out) do self:text(line, f, x, y + (i - 1) * lh, color, w) end
+    return #out * lh
 end
 
 function Canvas:rule(x, y, w, color, thick)
@@ -217,6 +313,96 @@ end
 
 function Canvas:hit(x, y, w, h, fn) table.insert(self.hits, { x = x, y = y, w = w, h = h, fn = fn }) end
 
+-- a box with a legend sitting on its top border (the "Weather", "Calendar" boxes)
+function Canvas:legendBox(legend, x, y, w, h, thick)
+    self:box(x, y, w, h, self:fg(), 10, thick)
+    if legend and legend ~= "" then
+        local lw = self:width(legend, self.F.ital)
+        self.bb:paintRect(x + px(12), y - px(2), lw + px(10), px(5), self:bg())
+        self:text(legend, self.F.ital, x + px(17), y - math.floor(self:lineHeight(self.F.ital) / 2))
+    end
+end
+
+-- ---------- typing on the page ----------
+-- An inline text box: tap it and KOReader's keyboard opens under the page,
+-- the letters appear in the box as you type. Enter (or tapping elsewhere) saves.
+
+function Canvas:field(id, x, y, w, h, value, placeholder, on_commit, opts)
+    opts = opts or {}
+    local editing = self.editing and self.editing.id == id
+    local text = editing and self.editing.text or value
+    local has = text and text ~= ""
+    local thick = editing and px(1.5) or math.max(1, px(0.5))
+    self:box(x, y, w, h, (editing or has) and self:fg() or self:line(), opts.radius or 10, thick)
+    local shown = has and text or (editing and "" or (placeholder or ""))
+    if editing then shown = shown .. "|" end
+    local pad = px(12)
+    local lines = math.max(1, math.floor((h - px(12)) / (self:lineHeight(self.F.body) * 1.15)))
+    self:para(shown, self.F.body, x + pad, y + px(10), w - 2 * pad, (has or editing) and self:fg() or self:grey(), lines)
+    self.fields = self.fields or {}
+    self.fields[id] = { x = x, y = y, w = w, h = h }
+    if not editing then
+        self:hit(x, y, w, h, function() self:startEdit(id, value, on_commit, opts) end)
+    end
+end
+
+local function dropLastChar(s)
+    if s == "" then return s end
+    local i = #s
+    while i > 1 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end
+    return s:sub(1, i - 1)
+end
+
+function Canvas:startEdit(id, value, on_commit, opts)
+    if self.editing then self:stopEdit() end
+    local ed = { id = id, text = value or "", on_commit = on_commit, opts = opts or {} }
+    self.editing = ed
+    local me = self
+    local function changed()
+        if ed.opts.on_change then ed.opts.on_change(ed.text) end
+        me:render()
+        local r = me.fields and me.fields[id]
+        UIManager:setDirty(me, function()
+            return "fast", r and Geom:new{ x = r.x, y = r.y, w = r.w, h = r.h } or me.dimen
+        end)
+    end
+    local box = {
+        addChars = function(_, c)
+            if c == "\n" and not ed.opts.multiline then
+                UIManager:nextTick(function() me:stopEdit(true) end)
+                return
+            end
+            ed.text = ed.text .. c
+            changed()
+        end,
+        delChar = function() ed.text = dropLastChar(ed.text); changed() end,
+        delWord = function() ed.text = ed.text:gsub("%S+%s*$", ""); changed() end,
+        delToStartOfLine = function() ed.text = ""; changed() end,
+        leftChar = function() end, rightChar = function() end, upLine = function() end, downLine = function() end,
+        goToStartOfLine = function() end, goToEndOfLine = function() end,
+        scrollUp = function() end, scrollDown = function() end,
+        onCloseKeyboard = function() me:stopEdit() end,
+    }
+    local VirtualKeyboard = require("ui/widget/virtualkeyboard")
+    self.kb = VirtualKeyboard:new{ inputbox = box }
+    self.is_always_active = true -- so taps outside the keyboard still reach the page
+    self:render()
+    UIManager:setDirty(self, "ui")
+    UIManager:show(self.kb)
+end
+
+-- finish typing: save what's in the box, hide the keyboard
+function Canvas:stopEdit(go_next)
+    local ed = self.editing
+    if not ed then return end
+    self.editing = nil
+    self.is_always_active = false
+    if self.kb then UIManager:close(self.kb); self.kb = nil end
+    local text = ed.text:gsub("^%s+", ""):gsub("%s+$", "")
+    if ed.on_commit then ed.on_commit(text, go_next) end
+    self:refresh()
+end
+
 -- ---------- page life ----------
 
 function Canvas:render()
@@ -238,14 +424,26 @@ end
 
 function Canvas:refresh(full)
     self:render()
-    UIManager:setDirty(self, full and "full" or "ui")
+    if self.area then
+        local a = self.area
+        UIManager:setDirty(self, function() return "ui", Geom:new{ x = a.x, y = a.y, w = a.w, h = a.h } end)
+    else
+        UIManager:setDirty(self, full and "full" or "ui")
+    end
 end
 
 function Canvas:paintTo(bb, x, y)
-    if self.bb then bb:blitFrom(self.bb, x, y, 0, 0, self.bb:getWidth(), self.bb:getHeight()) end
+    if not self.bb then return end
+    local a = self.area
+    if a then
+        bb:blitFrom(self.bb, x + a.x, y + a.y, a.x, a.y, a.w, a.h)
+    else
+        bb:blitFrom(self.bb, x, y, 0, 0, self.bb:getWidth(), self.bb:getHeight())
+    end
 end
 
 function Canvas:close()
+    if self.editing then self:stopEdit() end
     self.shown = false
     UIManager:close(self, "full")
 end
@@ -260,6 +458,12 @@ end
 local function inside(r, pos) return pos.x >= r.x and pos.x < r.x + r.w and pos.y >= r.y and pos.y < r.y + r.h end
 
 function Canvas:onTap(_, ges)
+    if self.kb and self.kb.dimen and inside(self.kb.dimen, ges.pos) then return false end
+    if self.editing then
+        local r = self.fields and self.fields[self.editing.id]
+        if r and inside(r, ges.pos) then return true end
+        self:stopEdit()
+    end
     for i = #self.hits, 1, -1 do
         local h = self.hits[i]
         if h.fn and inside(h, ges.pos) then h.fn(); return true end

@@ -188,4 +188,126 @@ function P.word(seed)
     return { answer = w:upper(), tiles = scrambled }
 end
 
+-- ---------- Five letters (guess the word in six tries) ----------
+
+P.FIVE = {
+    "crisp", "plant", "bread", "light", "stone", "river", "smile", "heart", "dream", "music",
+    "ocean", "piano", "quiet", "brave", "cloud", "frost", "grace", "honey", "lemon", "maple",
+    "olive", "pearl", "queen", "robin", "sugar", "tiger", "vivid", "whale", "zesty", "angel",
+    "beach", "candy", "daisy", "eagle", "flame", "grape", "house", "ivory", "jolly", "knife",
+    "lunch", "mango", "night", "orbit", "peach", "quilt", "radio", "scarf", "toast", "unity",
+    "voice", "water", "youth", "amber", "blush", "charm", "dance", "earth", "fresh", "glove",
+    "happy", "index", "jewel", "kayak", "laugh", "march", "noble", "opera", "paint", "relax",
+    "spice", "train", "urban", "value", "wheat", "yeast", "acorn", "bloom", "coral", "drift",
+    "ember", "fable", "gleam", "haven", "inlet", "juice", "lilac", "merry", "nudge", "oasis",
+    "plush", "rally", "shell", "tulip", "upper", "vigor", "woven", "pilot", "cabin", "denim",
+    "feast", "giant", "linen", "medal", "novel", "patio", "salad", "sweet", "thyme", "wagon",
+    "bagel", "cocoa", "diary", "elbow", "fairy", "habit", "latte", "mirth", "nifty", "ozone",
+    "pasta", "reign", "snack", "trail", "vapor", "witty", "basil", "cider", "dough", "fudge",
+    "globe", "hatch", "kiosk", "lodge", "minty", "nacho", "petal", "rhyme", "sunny", "towel",
+}
+
+function P.five(seed)
+    local r = rng(seed + 29)
+    return P.FIVE[r(#P.FIVE)]:upper()
+end
+
+-- marks for one guess: "g" right place, "y" in the word, "." not in it
+function P.score(guess, answer)
+    local marks, left = {}, {}
+    for i = 1, #answer do
+        local a, g = answer:sub(i, i), guess:sub(i, i)
+        if a == g then marks[i] = "g" else marks[i] = "."; left[a] = (left[a] or 0) + 1 end
+    end
+    for i = 1, #answer do
+        local g = guess:sub(i, i)
+        if marks[i] ~= "g" and (left[g] or 0) > 0 then marks[i] = "y"; left[g] = left[g] - 1 end
+    end
+    return table.concat(marks)
+end
+
+-- ---------- Make the number (four numbers, + − × ÷, hit the target) ----------
+
+local function solvable(nums, target)
+    if #nums == 1 then return math.abs(nums[1] - target) < 1e-9 end
+    for i = 1, #nums do
+        for j = 1, #nums do
+            if i ~= j then
+                local rest = {}
+                for k = 1, #nums do if k ~= i and k ~= j then table.insert(rest, nums[k]) end end
+                local a, b = nums[i], nums[j]
+                local outs = { a + b, a - b, a * b }
+                if b ~= 0 then table.insert(outs, a / b) end
+                for _, v in ipairs(outs) do
+                    table.insert(rest, v)
+                    if solvable(rest, target) then return true end
+                    table.remove(rest)
+                end
+            end
+        end
+    end
+    return false
+end
+P.solvable = solvable
+
+function P.makeNumber(seed, target)
+    local r = rng(seed + 41)
+    target = target or 24
+    for _ = 1, 500 do
+        local nums = { r(9), r(9), r(9), r(9) }
+        if solvable(nums, target) then return { nums = nums, target = target } end
+    end
+    return { nums = { 3, 8, 3, 8 }, target = 24 }
+end
+
+-- ---------- Maths sprint (as many as you can before the time runs out) ----------
+
+function P.sprintQuestion(r, n)
+    local kind = (n % 4) + 1
+    if kind == 1 then local a, b = r(60) + 10, r(50) + 5; return { text = a .. " + " .. b, answer = a + b } end
+    if kind == 2 then local a, b = r(60) + 40, r(39); return { text = a .. " − " .. b, answer = a - b } end
+    if kind == 3 then local a, b = r(10) + 2, r(10) + 2; return { text = a .. " × " .. b, answer = a * b } end
+    local a, b = r(10) + 1, r(9) + 2
+    return { text = (a * b) .. " ÷ " .. b, answer = a }
+end
+
+-- ---------- Which puzzle today ----------
+
+P.NAMES = { sudoku = "Sudoku", five = "Word", sprint = "Maths sprint", number = "Make the number" }
+P.ABOUT = {
+    sudoku = "fill the grid so every row, column and box has 1 to 9",
+    five = "guess the five-letter word in six tries",
+    sprint = "quick sums against the clock",
+    number = "use four numbers to hit the target",
+}
+
+-- how long each takes, by the time she has (minutes)
+function P.fits(kind, mins)
+    if kind == "sprint" then return true end
+    if kind == "five" then return mins >= 2 end
+    if kind == "number" then return mins >= 2 end
+    if kind == "sudoku" then return mins >= 5 end
+    return true
+end
+
+function P.sudokuLevel(mins)
+    if mins >= 15 then return "hard" end
+    if mins >= 10 then return "medium" end
+    return "easy"
+end
+
+-- pick the one that fits and has rested longest; history = { {date=, kind=}, ... } newest first
+function P.pick(mins, history, skip)
+    local last = {}
+    for i, h in ipairs(history or {}) do if not last[h.kind] then last[h.kind] = i end end
+    local best, best_age
+    for _, k in ipairs({ "sudoku", "five", "number", "sprint" }) do
+        if P.fits(k, mins) and k ~= skip then
+            local age = last[k] or 999
+            if not best or age > best_age then best, best_age = k, age end
+        end
+    end
+    return best or "sprint"
+end
+
 return P

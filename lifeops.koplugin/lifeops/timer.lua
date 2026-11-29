@@ -1,7 +1,9 @@
 --[[
-The reading timer from the morning (and later, night) routine.
-Shows "n min left" in the reader's bottom line; when it runs out, says so once.
-Survives the Kindle sleeping: the end time is wall-clock.
+The reading timer (morning routine, night routine, or started any time from
+the reader). Shows "4:12 left" in a pill at the bottom of the page. When the
+time is up it waits for the next page turn before saying so, so it never
+interrupts a sentence. Survives the Kindle sleeping: the end time is
+wall-clock and kept in settings/lifeops/timer.json.
 ]]
 local UIManager = require("ui/uimanager")
 local Store = require("lifeops/store")
@@ -9,34 +11,53 @@ local Store = require("lifeops/store")
 local Timer = {}
 
 local function st() return Store.read("timer", {}) end
+local function put(t) Store.write("timer", t) end
 
-function Timer.start(minutes, tag)
-    Store.write("timer", { ends = os.time() + minutes * 60, minutes = minutes, tag = tag })
+-- minutes, tag ("morning" | "night" | "reader"), extra fields kept with it
+function Timer.start(minutes, tag, extra)
+    local t = { ends = os.time() + math.floor(minutes * 60), minutes = minutes, tag = tag, started = os.time() }
+    for k, v in pairs(extra or {}) do t[k] = v end
+    put(t)
     Timer.schedule()
 end
 
-function Timer.stop() Store.write("timer", {}) ; if Timer._tick then UIManager:unschedule(Timer._tick) end end
+function Timer.stop()
+    put({})
+    if Timer._tick then UIManager:unschedule(Timer._tick) end
+end
 
-function Timer.active()
+function Timer.get() return st() end
+
+function Timer.set(field, value)
     local t = st()
-    return t.ends ~= nil, t
+    if not t.ends then return end
+    t[field] = value
+    put(t)
+end
+
+function Timer.running()
+    local t = st()
+    return t.ends ~= nil
 end
 
 function Timer.text()
     local t = st()
     if not t.ends then return nil end
-    local left = t.ends - os.time()
-    if left <= 0 then return nil end
-    return math.ceil(left / 60) .. " min left"
+    local left = math.max(0, t.ends - os.time())
+    return math.floor(left / 60) .. ":" .. string.format("%02d", left % 60) .. " left"
 end
 
--- called once a minute while running, and on wake
+-- once a second while running, and on wake
 function Timer.check()
     local t = st()
     if not t.ends then return end
     if os.time() >= t.ends then
-        Store.write("timer", {})
-        if Timer.onDone then Timer.onDone(t) end
+        if not t.due then
+            t.due = true
+            put(t)
+            if Timer.onDue then Timer.onDue(t) end
+        end
+        if Timer.onTick then Timer.onTick() end
     else
         if Timer.onTick then Timer.onTick() end
         Timer.schedule()
@@ -46,12 +67,8 @@ end
 function Timer.schedule()
     if Timer._tick then UIManager:unschedule(Timer._tick) end
     Timer._tick = function() Timer.check() end
-    local t = st()
-    if not t.ends then return end
-    local left = t.ends - os.time()
-    local wait = left % 60
-    if wait == 0 then wait = 60 end
-    UIManager:scheduleIn(math.max(1, math.min(wait, left)), Timer._tick)
+    if not st().ends then return end
+    UIManager:scheduleIn(1, Timer._tick)
 end
 
 return Timer

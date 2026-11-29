@@ -25,6 +25,8 @@ local Core = require("lifeops/core")
 local Store = require("lifeops/store")
 
 local Morning = require("lifeops/morning")
+local Day = require("lifeops/day")
+local Night = require("lifeops/night")
 local Timer = require("lifeops/timer")
 local Today = require("lifeops/today")
 local TimerUI = require("lifeops/timerui")
@@ -59,27 +61,89 @@ function LifeOps:init()
         UIManager:nextTick(function()
             if not (self.ui.file_chooser and not self.ui.document) then return end
             if self:homeOn() then self:showHome() end
-            if Today.shouldShow() then self:showMorning() end
+            self:applyNight()
+            local back = Store.read("edition-return", {})
+            if back.back then
+                Store.write("edition-return", {})
+                self:showToday("daytime", { page = back.page, ed_page = back.ed_page })
+            else
+                self:showTodayIfDue()
+            end
         end)
     end
 end
 
 -- ---------- the Morning Edition ----------
 
-function LifeOps:showMorning()
-    local m = LifeOps._morning
-    if m and m.shown then m:reload(); return end
-    m = Morning:new{
+local PAGES = { morning = Morning, daytime = Day, night = Night }
+
+-- open the Today page for a part of the day (over whatever is on screen)
+function LifeOps:showToday(part, opts)
+    part = part or Core.part(os.time())
+    local cur = LifeOps._today
+    if cur and cur.shown then
+        if cur.part == part then cur:reload(); return end
+        cur:close()
+    end
+    local args = {
+        part = part,
         on_leave = function()
             local fm = LifeOps._instance_fm
             if fm and fm.ui.file_chooser and not fm.ui.document and fm:homeOn() then fm:showHome() end
         end,
     }
-    LifeOps._morning = m
+    for k, v in pairs(opts or {}) do args[k] = v end
+    local m = PAGES[part]:new(args)
+    LifeOps._today = m
     UIManager:show(m, "full")
     m.shown = true
     if os.getenv("LIFEOPS_DEBUG_MORNING") then -- test hook (desktop only)
         UIManager:scheduleIn(2, function() if m.bb then m.bb:writePNG(os.getenv("LIFEOPS_DEBUG_MORNING")) end end)
+    end
+end
+
+function LifeOps:showMorning() self:showToday("morning") end
+
+-- the page that's due right now, if any
+function LifeOps:showTodayIfDue()
+    local cur = LifeOps._today
+    if cur and cur.shown then return end
+    if Today.shouldShow() then self:showToday("morning")
+    elseif Today.dayShouldShow() then self:showToday("daytime")
+    elseif Today.nightShouldShow() then self:showToday("night") end
+end
+
+-- Dark at night: turn KOReader's night mode on at 9 PM (once a night, so she can
+-- turn it off), and back off in the morning if we were the ones who turned it on.
+-- Warm light too, on Kindles that have it.
+local function setNightMode(on)
+    if G_reader_settings:isTrue("night_mode") == on then return end
+    local Screen = require("device").screen
+    Screen:toggleNightMode()
+    local rui = require("apps/reader/readerui").instance
+    if rui and rui.document and rui.document.provider == "crengine" then pcall(function() rui.document:resetCallCache() end) end
+    UIManager:ToggleNightMode(on)
+    G_reader_settings:saveSetting("night_mode", on)
+    UIManager:setDirty("all", "full")
+end
+
+function LifeOps:applyNight()
+    if not G_reader_settings:nilOrTrue("lifeops_dark_night") then return end
+    local now = os.time()
+    local auto = Store.read("autodark", {})
+    local date = Core.logicalDate(now)
+    if Core.part(now) == "night" then
+        if auto.date ~= date then
+            setNightMode(true)
+            local Device = require("device")
+            if Device:hasNaturalLight() and Device.powerd then
+                pcall(function() Device.powerd:setWarmth(G_reader_settings:readSetting("lifeops_night_warmth") or 75) end)
+            end
+            Store.write("autodark", { date = date, on = true })
+        end
+    elseif auto.on then
+        setNightMode(false)
+        Store.write("autodark", { date = auto.date, on = false })
     end
 end
 
@@ -128,9 +192,11 @@ function LifeOps.showTimeUp()
                 Today.mark(s, "reading", "done")
                 Today.finish(s)
             end
-            if finish then
+            if finish and t.tag == "night" then
+                UIManager:scheduleIn(1, function() UIManager:suspend() end) -- lights out: put the Kindle to sleep
+            elseif finish then
                 local rui = require("apps/reader/readerui").instance
-                if rui and rui.document then rui:onClose() end
+                if rui and rui.document then rui:onHome() end
             end
             local rui = require("apps/reader/readerui").instance
             if rui and rui.document then UIManager:setDirty(rui.dialog, "ui") end
@@ -240,7 +306,7 @@ end
 
 function LifeOps:onSuspend()
     self:rememberChapter()
-    local m = LifeOps._morning
+    local m = LifeOps._today
     if m and m.shown then pcall(m.onSuspend, m) end
 end
 
@@ -252,6 +318,17 @@ function LifeOps:onReaderReady()
     Lock.saveCover(self.ui)
     self.chrome = Chrome.new(self)
     self.ui.view:registerViewModule("lifeops_chrome", self.chrome)
+    -- a Daily Edition story: tap the top left ("‹ The Daily Edition") to go back to the edition
+    local file = self.ui.document and self.ui.document.file or ""
+    if file:find("/lifeops/edition/", 1, true) and self.ui.registerTouchZones then
+        self.ui:registerTouchZones({ {
+            id = "lifeops_edition_back",
+            ges = "tap",
+            screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 0.4, ratio_h = 0.06 },
+            overrides = { "tap_forward", "tap_backward", "readermenu_tap", "readerconfigmenu_tap", "tap_top_left_corner" },
+            handler = function() self.ui:onHome(); return true end,
+        } })
+    end
     -- tap the timer pill (bottom left) for the timer panel; elsewhere taps turn pages as usual
     if self.ui.registerTouchZones then
         self.ui:registerTouchZones({ {
@@ -292,6 +369,14 @@ function LifeOps:hideStatusBar()
 end
 
 function LifeOps:onCloseDocument()
+    -- closing a Daily Edition story: forget it as a "book" and go back to the edition
+    local file = self.ui.document and self.ui.document.file
+    if file and file:find("/lifeops/edition/", 1, true) then
+        pcall(function() require("readhistory"):removeItemByPath(file) end)
+        local back = Store.read("edition-return", {})
+        back.back = true
+        Store.write("edition-return", back)
+    end
     self:rememberChapter()
     if self.chrome then self.chrome:stopClock() end
 end
@@ -320,13 +405,12 @@ function LifeOps:addToMainMenu(menu_items)
         sub_item_table = {
             { text = _("Open my home screen"), callback = function()
                 local me = LifeOps._instance_fm or self
-                if self.ui.document then self.ui:onClose() end
+                if self.ui.document then self.ui:onHome() end
                 UIManager:nextTick(function() me:showHome() end)
             end },
-            { text = _("Open my morning"), callback = function()
-                local me = LifeOps._instance_fm or self
-                UIManager:nextTick(function() me:showMorning() end)
-            end },
+            { text = _("Open my morning"), callback = function() UIManager:nextTick(function() self:showToday("morning") end) end },
+            { text = _("Open the Daily Edition"), callback = function() UIManager:nextTick(function() self:showToday("daytime") end) end },
+            { text = _("Open the Night Edition"), callback = function() UIManager:nextTick(function() self:showToday("night") end) end },
             { text = _("Reading timer"), enabled_func = function() return self.ui.document ~= nil end,
               callback = function() self:showTimerSheet() end },
             { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },
@@ -380,9 +464,14 @@ function LifeOps:addToMainMenu(menu_items)
                 end,
             },
             {
-                text = _("Show my morning when I wake the Kindle"),
+                text = _("Show my Today pages when I wake the Kindle"),
                 checked_func = function() return G_reader_settings:nilOrTrue("lifeops_today") end,
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_today") end,
+            },
+            {
+                text = _("Dark mode and warm light at night"),
+                checked_func = function() return G_reader_settings:nilOrTrue("lifeops_dark_night") end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_dark_night") end,
             },
             {
                 text = _("Sync when I wake the Kindle"),
@@ -409,9 +498,15 @@ function LifeOps:onResume()
     local rui = require("apps/reader/readerui").instance
     local mine = (rui and rui.document) and (self.ui == rui) or (not (rui and rui.document) and self.ui.file_chooser)
     if mine then
-        local m = LifeOps._morning
-        if m and m.shown then pcall(m.onResume, m); m:refresh(true)
-        elseif Today.shouldShow() then UIManager:scheduleIn(0.5, function() self:showMorning() end) end
+        self:applyNight()
+        local m = LifeOps._today
+        if m and m.shown then
+            -- the part of the day moved on while it slept: swap to the right page
+            if m.part ~= Core.part(os.time()) then m:close(); UIManager:scheduleIn(0.5, function() self:showTodayIfDue() end)
+            else pcall(m.onResume, m); m:refresh(true) end
+        else
+            UIManager:scheduleIn(0.5, function() self:showTodayIfDue() end)
+        end
     end
     if not G_reader_settings:nilOrTrue("lifeops_auto") or not Api.tokens() then return end
     local due = Core.isDue(Store.read("state", {}), os.time())
@@ -511,8 +606,10 @@ function LifeOps:doSync(opts)
     state.last_sync = now
     state.last_error = nil
     Store.write("state", state)
-    local m = LifeOps._morning
+    local m = LifeOps._today
     if m and m.shown then pcall(m.reload, m) end
+    -- a new edition (or the night's page) may be waiting
+    if not (m and m.shown) then UIManager:nextTick(function() self:showTodayIfDue() end) end
 
     -- 5. a newer version of this plugin? install it and restart
     if self:checkUpdate(opts.manual) then return end

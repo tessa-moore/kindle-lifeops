@@ -23,7 +23,9 @@ local function statBooks(conn)
     local by_id = {}
     for i = 1, #res[1] do
         local md5 = cell(res[4][i])
-        if md5 and md5 ~= "" then
+        local title = tostring(res[2][i] or "")
+        -- articles from the Daily Edition are opened in the reader too; they aren't books
+        if md5 and md5 ~= "" and not title:find("^The Daily Edition ·") then
             local b = { id = tonumber(res[1][i]), title = res[2][i], authors = res[3][i], md5 = md5,
                 total_pages = tonumber(res[5][i]), series = res[6][i] ~= "N/A" and res[6][i] or nil,
                 language = res[7][i] ~= "N/A" and res[7][i] or nil, last_open = tonumber(res[8][i]) }
@@ -58,7 +60,7 @@ local function sidecars(since_local)
     ReadHistory:reload()
     for _, item in ipairs(ReadHistory.hist or {}) do
         local file = item.file
-        if file and lfs.attributes(file, "mode") == "file" and DocSettings:hasSidecarFile(file) then
+        if file and not file:find("/lifeops/edition/", 1, true) and lfs.attributes(file, "mode") == "file" and DocSettings:hasSidecarFile(file) then
             local ok, ds = pcall(DocSettings.open, DocSettings, file)
             if ok and ds then
                 local md5 = ds:readSetting("partial_md5_checksum")

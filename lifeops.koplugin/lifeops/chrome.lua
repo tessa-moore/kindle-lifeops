@@ -69,9 +69,12 @@ function Chrome:paintTo(bb, x, y)
 
     -- top line
     local top_y = y + Screen:scaleBySize(10)
+    local is_story = (self.ui.document.file or ""):find("/lifeops/edition/", 1, true) ~= nil
+    if is_story then info.chapter = "" end
     local right = self:text((info.chapter ~= "" and (info.chapter .. "    ") or "") .. Core.clock(os.time()))
     local rw = right:getSize().w
     local title = (self.ui.doc_props and self.ui.doc_props.display_title) or (self.ui.doc_props and self.ui.doc_props.title) or ""
+    if is_story then title = "‹ The Daily Edition" end
     local left = self:text(title, math.max(0, inner - rw - Screen:scaleBySize(16)))
     left:paintTo(bb, x + pad, top_y)
     right:paintTo(bb, x + W - pad - rw, top_y)

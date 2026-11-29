@@ -1,2 +1,2 @@
 -- bumped by the release script; the Kindle compares this with manifest.json
-return 9
+return 10

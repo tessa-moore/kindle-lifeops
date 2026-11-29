@@ -1,6 +1,6 @@
 {
- "version": 9,
- "notes": "The full morning from the designs: how long do you have, today's puzzle (Sudoku, Word, Maths sprint, Make the number), word of the day with a sentence, wonder + one good thing, your day with weather, gratitude and affirmations typed right on the page, the timer pill and the time's-up card. Tap the pill for the reading timer.",
+ "version": 10,
+ "notes": "The Daily Edition (10 AM to 9 PM) with stories that open in your reading font, the Night Edition (brain dump, your day in words, reading lights low), dark mode and a dark lock screen after 9 PM.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -8,12 +8,14 @@
   "lifeops/chrome.lua",
   "lifeops/collect.lua",
   "lifeops/core.lua",
+  "lifeops/day.lua",
   "lifeops/games.lua",
   "lifeops/home.lua",
   "lifeops/library.lua",
   "lifeops/localstats.lua",
   "lifeops/lockscreen.lua",
   "lifeops/morning.lua",
+  "lifeops/night.lua",
   "lifeops/puzzles.lua",
   "lifeops/store.lua",
   "lifeops/timer.lua",

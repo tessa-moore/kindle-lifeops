@@ -47,25 +47,27 @@ function Today.steps(bundle, plan)
     return list
 end
 
-local function fresh(date)
-    return { date = date, steps = {}, answered = {}, lines = {}, started = false }
+local function fresh(date, kind)
+    return { date = date, kind = kind, steps = {}, answered = {}, lines = {}, started = false }
 end
 
-function Today.save(s) Store.write("morning", s) end
+function Today.save(s) Store.write(s.kind or "morning", s) end
 
--- today's state; an unfinished morning from an earlier day is wrapped up first
-function Today.state(now)
+-- today's state ("morning" or "night"); an unfinished morning from an earlier day is wrapped up first
+function Today.state(now, kind)
     now = now or os.time()
+    kind = kind or "morning"
     local date = Core.logicalDate(now)
-    local s = Store.read("morning", nil)
+    local s = Store.read(kind, nil)
     if s and s.date ~= date then
-        Today.finish(s, true)
+        if kind == "morning" then Today.finish(s, true) end
         s = nil
     end
     if not s then
-        s = fresh(date)
+        s = fresh(date, kind)
         Today.save(s)
     end
+    s.kind = kind
     s.steps = s.steps or {}
     s.answered = s.answered or {}
     s.lines = s.lines or {}
@@ -79,7 +81,14 @@ function Today.queue(kind, fields, when)
     return e
 end
 
--- check-ins still to answer this morning
+-- any part's bundle, or {} if it isn't today's
+function Today.bundleFor(part, now)
+    local b = Store.read("today-" .. part, {})
+    if b.date ~= Core.logicalDate(now or os.time()) then return {} end
+    return b
+end
+
+-- check-ins still to answer
 function Today.checkins(bundle, s)
     local out = {}
     if s.checkins_dismissed then return out end
@@ -121,7 +130,7 @@ end
 
 -- the morning is over (finished, or the day moved on): send the summary once
 function Today.finish(s, stale)
-    if s.sent or not s.started then return end
+    if s.sent or not s.started or (s.kind and s.kind ~= "morning") then return end
     local done, skipped = {}, {}
     for _, st in ipairs(Today.STEPS) do
         if s.steps[st.id] == "done" then table.insert(done, st.id) else table.insert(skipped, st.id) end
@@ -130,6 +139,34 @@ function Today.finish(s, stale)
         stale and s.last_at or nil)
     s.sent = true
     if not stale then Today.save(s) end
+end
+
+-- daytime: open by itself the first time she wakes the Kindle after a new edition
+-- (10 AM, the 2 PM refresh) or when there are check-ins to answer
+function Today.dayShouldShow(now)
+    now = now or os.time()
+    if not G_reader_settings:nilOrTrue("lifeops_today") then return false end
+    if Core.part(now) ~= "daytime" then return false end
+    local b = Today.bundleFor("daytime", now)
+    if not b.date then return false end
+    local seen = Store.read("day-seen", {})
+    local version = type(b.edition) == "table" and (b.edition.version or b.edition.built_at) or "none"
+    if seen.date == b.date and seen.version == version then return false end
+    return type(b.edition) == "table" or #(type(b.checkins) == "table" and b.checkins or {}) > 0
+end
+
+function Today.daySeen(now)
+    local b = Today.bundleFor("daytime", now)
+    local version = type(b.edition) == "table" and (b.edition.version or b.edition.built_at) or "none"
+    Store.write("day-seen", { date = b.date, version = version })
+end
+
+function Today.nightShouldShow(now)
+    now = now or os.time()
+    if not G_reader_settings:nilOrTrue("lifeops_today") then return false end
+    if Core.part(now) ~= "night" then return false end
+    local s = Today.state(now, "night")
+    return not s.closed
 end
 
 -- should the Morning Edition open by itself right now?

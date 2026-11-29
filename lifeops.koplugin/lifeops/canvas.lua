@@ -333,12 +333,18 @@ function Canvas:field(id, x, y, w, h, value, placeholder, on_commit, opts)
     local text = editing and self.editing.text or value
     local has = text and text ~= ""
     local thick = editing and px(1.5) or math.max(1, px(0.5))
-    self:box(x, y, w, h, (editing or has) and self:fg() or self:line(), opts.radius or 10, thick)
+    local pad, top = px(12), px(10)
+    if opts.underline then
+        self:rule(x, y + h - thick, w, editing and self:fg() or self:line(), thick)
+        pad, top = 0, math.floor((h - self:lineHeight(self.F.body)) / 2)
+    else
+        self:box(x, y, w, h, (editing or has) and self:fg() or self:line(), opts.radius or 10, thick)
+    end
     local shown = has and text or (editing and "" or (placeholder or ""))
     if editing then shown = shown .. "|" end
-    local pad = px(12)
     local lines = math.max(1, math.floor((h - px(12)) / (self:lineHeight(self.F.body) * 1.15)))
-    self:para(shown, self.F.body, x + pad, y + px(10), w - 2 * pad, (has or editing) and self:fg() or self:grey(), lines)
+    local bf = opts.underline and self.F.btn or self.F.body
+    self:para(shown, bf, x + pad, y + top, w - 2 * pad, (has or editing) and self:fg() or self:grey(), lines)
     self.fields = self.fields or {}
     self.fields[id] = { x = x, y = y, w = w, h = h }
     if not editing then

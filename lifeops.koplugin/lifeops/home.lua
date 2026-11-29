@@ -132,6 +132,8 @@ function Home:cover(b, x, y, w, h, big, idx)
         local s = math.min(w / cw, h / ch)
         local sw, sh = math.max(1, math.floor(cw * s)), math.max(1, math.floor(ch * s))
         local scaled = RenderImage:scaleBlitBuffer(cbb, sw, sh, true)
+        -- in night mode the whole screen is flipped; flip covers first so they still look like covers
+        if G_reader_settings:isTrue("night_mode") then scaled:invertRect(0, 0, sw, sh) end
         local ix, iy = x + math.floor((w - sw) / 2), y + (h - sh)
         self.bb:blitFrom(scaled, ix, iy, 0, 0, sw, sh)
         self.bb:paintBorder(ix, iy, sw, sh, math.max(1, px(0.5)), big and BLACK or MID)

@@ -344,7 +344,7 @@ end
 
 -- ---------- front page (E_AM_Today) ----------
 
-function Morning:masthead(x, y, w, title)
+function Morning:masthead(x, y, w, title, right_text)
     local fg, grey = self:fg(), self:grey()
     self:text("TESSA'S EDITION", self.F.kick, x, y, grey)
     self:textRight("VOL. I · NO. " .. tonumber(os.date("%j", self.now)), self.F.kick, x + w, y, grey)
@@ -357,7 +357,7 @@ function Morning:masthead(x, y, w, title)
     self:text(date, self.F.kick, x, y + px(6), fg)
     self:textCenter("LONDON", self.F.kick, x, w, y + px(6), fg)
     local wx = Weather.today()
-    local right = wx and wx.temp and (wx.temp .. "° " .. (wx.sky or ""):upper()) or Core.clock(os.time())
+    local right = right_text or (wx and wx.temp and (wx.temp .. "° " .. (wx.sky or ""):upper())) or Core.clock(os.time())
     self:textRight(right, self.F.kick, x + w, y + px(6), fg)
     y = y + px(22)
     self:doubleRule(x, y, w)

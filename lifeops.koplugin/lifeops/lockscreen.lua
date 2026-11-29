@@ -106,7 +106,7 @@ local function currentBooks()
     for _, item in ipairs(ReadHistory.hist or {}) do
         if #out >= 2 then break end
         local file = item.file
-        if file and lfs.attributes(file, "mode") == "file" and DocSettings:hasSidecarFile(file) then
+        if file and not file:find("/lifeops/edition/", 1, true) and lfs.attributes(file, "mode") == "file" and DocSettings:hasSidecarFile(file) then
             local ok, ds = pcall(DocSettings.open, DocSettings, file)
             if ok and ds then
                 local summary = ds:readSetting("summary") or {}
@@ -167,6 +167,7 @@ local function masthead(bb, x, y, w, now)
     return y + px(4)
 end
 
+local cover_rects = {} -- real cover images, kept the right way round at night
 local function cover(bb, b, x, y, w, h)
     local drawn = false
     if b.cover and lfs.attributes(b.cover, "mode") == "file" then
@@ -175,6 +176,7 @@ local function cover(bb, b, x, y, w, h)
             local sz = img:getSize()
             local ix, iy = x, y + (h - sz.h)
             img:paintTo(bb, ix, iy)
+            table.insert(cover_rects, { ix, iy, sz.w, sz.h })
             bb:paintBorder(ix, iy, sz.w, sz.h, math.max(1, px(0.5)), BLACK)
             img:free()
         end)
@@ -262,6 +264,7 @@ function Lock.render()
     local now = os.time()
     local bb = Blitbuffer.new(W, H, Screen.bb:getType())
     bb:fill(WHITE)
+    cover_rects = {}
 
     local x, w = px(24), W - px(48)
     local y = masthead(bb, x, px(22), w, now) + px(16)
@@ -297,6 +300,15 @@ function Lock.render()
     statbar(bb, x, bar_y, w, LocalStats.weekDots(per_day, now),
         (stats.streak_days and stats.date == os.date("%Y-%m-%d", now)) and stats.streak_days or LocalStats.streak(per_day, now),
         stats.goal)
+    -- KOReader flips images drawn while night mode is on; put the covers back
+    if Screen.night_mode then
+        for _, r in ipairs(cover_rects) do bb:invertRect(r[1], r[2], r[3], r[4]) end
+    end
+    -- after 9 PM the lock screen goes dark (L6_Night), covers stay as they are
+    if Core.part(now) == "night" and G_reader_settings:nilOrTrue("lifeops_dark_night") then
+        bb:invertRect(0, 0, W, H)
+        for _, r in ipairs(cover_rects) do bb:invertRect(r[1], r[2], r[3], r[4]) end
+    end
     return bb
 end
 

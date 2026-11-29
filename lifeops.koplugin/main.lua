@@ -34,11 +34,21 @@ local LifeOps = WidgetContainer:extend{
 function LifeOps:init()
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
+    pcall(fixHomeDir)
     -- the file browser just opened (start-up, or a book was closed): show home on top
     if not self.ui.document and self:homeOn() then
         UIManager:nextTick(function()
             if self.ui.file_chooser and not self.ui.document then self:showHome() end
         end)
+    end
+end
+
+-- KOReader's home folder should be the books folder, not the top of the Kindle
+local function fixHomeDir()
+    local lfs = require("libs/libkoreader-lfs")
+    local h = G_reader_settings:readSetting("home_dir")
+    if (not h or h == "/mnt/us" or h == "/mnt/us/") and lfs.attributes("/mnt/us/documents", "mode") == "directory" then
+        G_reader_settings:saveSetting("home_dir", "/mnt/us/documents")
     end
 end
 
@@ -171,7 +181,13 @@ function LifeOps:addToMainMenu(menu_items)
                 text = _("Check for updates"),
                 callback = function()
                     NetworkMgr:runWhenOnline(function()
-                        if not self:checkUpdate(true) then toast(_("You're on the latest version") .. " (v" .. Updater.VERSION .. ")", 3) end
+                        if not self:checkUpdate(true) then
+                            if self._update_error then
+                                toast(_("Couldn't update: ") .. self._update_error, 6)
+                            else
+                                toast(_("You're on the latest version") .. " (v" .. Updater.VERSION .. ")", 3)
+                            end
+                        end
                     end)
                 end,
             },
@@ -339,8 +355,12 @@ function LifeOps:checkUpdate(loud)
         UIManager:scheduleIn(3, function() UIManager:restartKOReader() end)
         return true
     end
-    if loud and ok and res == "current" then return false end
-    if not ok or not res then logger.warn("LifeOps: update check failed", res, version) end
+    if not ok or not res then
+        logger.warn("LifeOps: update check failed", res, version)
+        self._update_error = tostring(version or res)
+    else
+        self._update_error = nil
+    end
     return false
 end
 

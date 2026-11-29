@@ -1,6 +1,6 @@
 {
- "version": 5,
- "notes": "Fixed: lock and home screens crashed when no reading goal is set",
+ "version": 6,
+ "notes": "Fixed: updates couldn't install on the Kindle; home folder now your books",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

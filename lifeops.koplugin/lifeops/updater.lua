@@ -31,13 +31,15 @@ local function get(url)
     return table.concat(sink)
 end
 
+-- works for absolute ("/mnt/us/...") and relative ("./settings/...") paths
 local function mkdirs(path)
-    local acc = ""
+    local acc = path:sub(1, 1) == "/" and "" or nil
     for part in path:gmatch("[^/]+") do
-        acc = acc .. "/" .. part
+        acc = acc == nil and part or (acc .. "/" .. part)
         if lfs.attributes(acc, "mode") ~= "directory" then lfs.mkdir(acc) end
     end
 end
+Updater._mkdirs = mkdirs
 
 local function write(path, data)
     mkdirs(path:match("^(.*)/[^/]+$"))

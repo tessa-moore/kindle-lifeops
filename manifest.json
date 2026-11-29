@@ -1,9 +1,10 @@
 {
- "version": 19,
- "notes": "The Kindle now follows your Life Ops settings: when morning, daytime and night start, and your morning steps in your order (switched-off steps, including check-ins, are left out).",
+ "version": 20,
+ "notes": "Calibre connects by itself when the Kindle is online and Calibre is open on your Mac, and Readest keeps your place in step on sleep and wake.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
+  "lifeops/calibreauto.lua",
   "lifeops/canvas.lua",
   "lifeops/chrome.lua",
   "lifeops/collect.lua",
@@ -17,6 +18,7 @@
   "lifeops/morning.lua",
   "lifeops/night.lua",
   "lifeops/puzzles.lua",
+  "lifeops/readestauto.lua",
   "lifeops/readstats.lua",
   "lifeops/shelf.lua",
   "lifeops/spell.lua",

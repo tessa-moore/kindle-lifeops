@@ -31,6 +31,8 @@ local Timer = require("lifeops/timer")
 local Today = require("lifeops/today")
 local TimerUI = require("lifeops/timerui")
 local Weather = require("lifeops/weather")
+local CalibreAuto = require("lifeops/calibreauto")
+local ReadestAuto = require("lifeops/readestauto")
 
 -- KOReader's home folder should be the books folder, not the top of the Kindle
 local function fixHomeDir()
@@ -338,6 +340,7 @@ end
 
 function LifeOps:onSuspend()
     self:rememberChapter()
+    if self.ui.document then pcall(ReadestAuto.onSuspend, self.ui) end
     local m = LifeOps._today
     if m and m.shown then pcall(m.onSuspend, m) end
 end
@@ -347,6 +350,7 @@ function LifeOps.chromeOn() return G_reader_settings:nilOrTrue("lifeops_chrome")
 -- Reader opened: draw the designed top and bottom lines
 function LifeOps:onReaderReady()
     if not self.ui.view then return end
+    pcall(ReadestAuto.ensureAuto, self.ui)
     Lock.saveCover(self.ui)
     self.chrome = Chrome.new(self)
     self.ui.view:registerViewModule("lifeops_chrome", self.chrome)
@@ -510,6 +514,16 @@ function LifeOps:addToMainMenu(menu_items)
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_finish") end,
             },
             {
+                text = _("Connect to Calibre when I wake the Kindle"),
+                checked_func = function() return CalibreAuto.on() end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_calibre_auto") end,
+            },
+            {
+                text = _("Keep my place in step with Readest"),
+                checked_func = function() return ReadestAuto.on() end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_readest_auto"); pcall(ReadestAuto.ensureAuto, self.ui) end,
+            },
+            {
                 text = _("Spell check what I write"),
                 checked_func = function() return G_reader_settings:nilOrTrue("lifeops_spellcheck") end,
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_spellcheck") end,
@@ -590,9 +604,23 @@ function LifeOps:onResume()
             UIManager:scheduleIn(0.5, function() self:showTodayIfDue() end)
         end
     end
+    -- already online (Wi-Fi left on): Readest and Calibre straight away
+    if mine and NetworkMgr:isConnected() then
+        UIManager:scheduleIn(1, function() self:onlineChores() end)
+    end
     if not G_reader_settings:nilOrTrue("lifeops_auto") or not Api.tokens() then return end
     local due = Core.isDue(Store.read("state", {}), os.time())
     if due then UIManager:scheduleIn(2, function() self:sync({ auto = true }) end) end
+end
+
+-- things to do whenever the Kindle is online: Readest catch-up, look for Calibre
+function LifeOps:onlineChores()
+    local rui = require("apps/reader/readerui").instance
+    if rui and rui.document then pcall(ReadestAuto.catchUp, rui) end
+    if LifeOps._calibre_tried_at and os.time() - LifeOps._calibre_tried_at < 60 then return end
+    LifeOps._calibre_tried_at = os.time()
+    local ui = (rui and rui.document) and rui or (LifeOps._instance_fm and LifeOps._instance_fm.ui) or self.ui
+    pcall(CalibreAuto.try, ui)
 end
 
 function LifeOps:sync(opts)
@@ -609,7 +637,8 @@ function LifeOps:sync(opts)
         local ok, err = pcall(function() self:doSync(opts) end)
         busy = false
         if not ok then logger.err("LifeOps sync failed", err) end
-        if opts.auto and not wifi_was_on then
+        self:onlineChores()
+        if opts.auto and not wifi_was_on and not CalibreAuto.connected() then
             UIManager:scheduleIn(1, function() NetworkMgr:turnOffWifi() end)
         end
     end)

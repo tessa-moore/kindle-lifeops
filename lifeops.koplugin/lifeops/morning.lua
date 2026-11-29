@@ -796,7 +796,13 @@ function Morning:drawGoodThing()
     if has_wonder then
         self:kicker("Something wondrous", x, y)
         y = y + px(18)
-        y = y + self:para(wonder, self.F.body, x, y, w, nil, 4) + px(10)
+        y = y + self:para(wonder, self.F.body, x, y, w, nil, 4) + px(6)
+        local credit = self.bundle.wonder_credit
+        if type(credit) == "string" and credit ~= "" then
+            self:text("— " .. credit, self.F.small, x, y, self:grey(), w)
+            y = y + px(18)
+        end
+        y = y + px(4)
         self:rule(x, y, w)
         y = y + px(16)
     end

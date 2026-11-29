@@ -1,6 +1,6 @@
 {
- "version": 11,
- "notes": "Habits to tick off at midday and at night, and spell check on everything you type: misspelled words are underlined, tap one for fixes.",
+ "version": 12,
+ "notes": "Small: shows where the 'something wondrous' piece comes from.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

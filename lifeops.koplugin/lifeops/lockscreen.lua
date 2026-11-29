@@ -116,8 +116,9 @@ local function currentBooks()
                     local md5 = ds:readSetting("partial_md5_checksum")
                     local pages = ds:readSetting("doc_pages")
                     table.insert(out, {
+                        file = file, md5 = md5,
                         title = props.title or file:match("([^/]+)%.%w+$"),
-                        author = (Core.splitAuthors(props.authors)[1]) or "",
+                        author = require("lifeops/library").niceName((Core.splitAuthors(props.authors)[1]) or ""),
                         pct = pct, pages = pages,
                         page = pages and math.max(1, math.floor(pct * pages + 0.5)) or nil,
                         cover = md5 and (Store.DIR .. "/covers/" .. md5 .. ".png") or nil,
@@ -129,6 +130,8 @@ local function currentBooks()
     end
     return out
 end
+
+Lock.currentBooks = currentBooks
 
 local function wordOfDay(now)
     local today = Store.read("today-morning", {})

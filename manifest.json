@@ -1,12 +1,14 @@
 {
- "version": 3,
- "notes": "Lock screen and self-updates",
+ "version": 4,
+ "notes": "Your home screen",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
   "lifeops/chrome.lua",
   "lifeops/collect.lua",
   "lifeops/core.lua",
+  "lifeops/home.lua",
+  "lifeops/library.lua",
   "lifeops/localstats.lua",
   "lifeops/lockscreen.lua",
   "lifeops/store.lua",

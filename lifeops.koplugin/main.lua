@@ -19,6 +19,7 @@ local Api = require("lifeops/api")
 local Chrome = require("lifeops/chrome")
 local Lock = require("lifeops/lockscreen")
 local Updater = require("lifeops/updater")
+local Home = require("lifeops/home")
 local Collect = require("lifeops/collect")
 local Core = require("lifeops/core")
 local Store = require("lifeops/store")
@@ -33,6 +34,35 @@ local LifeOps = WidgetContainer:extend{
 function LifeOps:init()
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
+    -- the file browser just opened (start-up, or a book was closed): show home on top
+    if not self.ui.document and self:homeOn() then
+        UIManager:nextTick(function()
+            if self.ui.file_chooser and not self.ui.document then self:showHome() end
+        end)
+    end
+end
+
+function LifeOps:homeOn() return G_reader_settings:nilOrTrue("lifeops_home") end
+
+function LifeOps:showHome()
+    if LifeOps._home and LifeOps._home.shown then
+        LifeOps._home:reload(); UIManager:setDirty(LifeOps._home, "full"); return
+    end
+    local h = Home:new{}
+    LifeOps._home = h
+    UIManager:show(h, "full")
+    h.shown = true
+    if os.getenv("LIFEOPS_DEBUG_HOME") then -- test hook (desktop only)
+        UIManager:scheduleIn(2, function() if h.bb then h.bb:writePNG(os.getenv("LIFEOPS_DEBUG_HOME")) end end)
+    end
+end
+
+-- the "go home" gesture in the file browser lands on our home
+function LifeOps:onHome()
+    if self.ui.file_chooser and not self.ui.document and self:homeOn() then
+        self:showHome()
+        return true
+    end
 end
 
 function LifeOps:lockOn() return G_reader_settings:nilOrTrue("lifeops_lock") end
@@ -156,6 +186,11 @@ function LifeOps:addToMainMenu(menu_items)
                         UIManager:setDirty(self.ui.dialog, "ui")
                     end
                 end,
+            },
+            {
+                text = _("My home screen"),
+                checked_func = function() return self:homeOn() end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_home") end,
             },
             {
                 text = _("My lock screen"),

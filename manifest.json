@@ -1,9 +1,10 @@
 {
- "version": 7,
- "notes": "Tap the title on the home screen (or swipe down from the top) for KOReader's menu. Search stays on your home screen. The house icon and Life Ops > Open my home screen bring it back.",
+ "version": 8,
+ "notes": "The Morning Edition: check-ins, puzzle, word of the day, one good thing, your day, gratitude, affirmations and a reading timer. Life Ops > Open my morning to try it any time.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
+  "lifeops/canvas.lua",
   "lifeops/chrome.lua",
   "lifeops/collect.lua",
   "lifeops/core.lua",
@@ -11,7 +12,11 @@
   "lifeops/library.lua",
   "lifeops/localstats.lua",
   "lifeops/lockscreen.lua",
+  "lifeops/morning.lua",
+  "lifeops/puzzles.lua",
   "lifeops/store.lua",
+  "lifeops/timer.lua",
+  "lifeops/today.lua",
   "lifeops/updater.lua",
   "lifeops/version.lua",
   "main.lua"

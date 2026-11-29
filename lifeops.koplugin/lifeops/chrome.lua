@@ -86,11 +86,21 @@ function Chrome:paintTo(bb, x, y)
     local pct = (info.total and info.total > 0) and (info.page / info.total) or 0
     bb:paintRect(x + pad, bar_y, math.floor(inner * pct), bar_h, FILL)
 
+    -- the reading timer, as a small pill before the page number
+    local tt = require("lifeops/timer").text()
+    local lx = x + pad
+    if tt then
+        local tw = self:text(tt)
+        local pw, ph = tw:getSize().w + Screen:scaleBySize(16), tw:getSize().h + Screen:scaleBySize(4)
+        bb:paintBorder(lx, text_y - Screen:scaleBySize(2), pw, ph, math.max(1, Screen:scaleBySize(1)), Blitbuffer.gray(10 / 15), math.floor(ph / 2))
+        tw:paintTo(bb, lx + Screen:scaleBySize(8), text_y)
+        tw:free()
+        lx = lx + pw + Screen:scaleBySize(10)
+    end
     local l = self:text(string.format("Page %d of %d", info.page or 0, info.total or 0))
     local r_txt = (info.mins and (info.mins .. " min left in chapter    ") or "") .. math.floor(pct * 100 + 0.5) .. "%"
-    if self.plugin.timer_text then r_txt = self.plugin.timer_text .. "    " .. r_txt end
     local r = self:text(r_txt)
-    l:paintTo(bb, x + pad, text_y)
+    l:paintTo(bb, lx, text_y)
     r:paintTo(bb, x + W - pad - r:getSize().w, text_y)
     l:free(); r:free()
 end

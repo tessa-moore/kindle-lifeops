@@ -24,6 +24,19 @@ local Collect = require("lifeops/collect")
 local Core = require("lifeops/core")
 local Store = require("lifeops/store")
 
+local Morning = require("lifeops/morning")
+local Timer = require("lifeops/timer")
+local Today = require("lifeops/today")
+
+-- KOReader's home folder should be the books folder, not the top of the Kindle
+local function fixHomeDir()
+    local lfs = require("libs/libkoreader-lfs")
+    local h = G_reader_settings:readSetting("home_dir")
+    if (not h or h == "/mnt/us" or h == "/mnt/us/") and lfs.attributes("/mnt/us/documents", "mode") == "directory" then
+        G_reader_settings:saveSetting("home_dir", "/mnt/us/documents")
+    end
+end
+
 local busy = false -- one sync at a time, across FileManager and Reader
 
 local LifeOps = WidgetContainer:extend{
@@ -37,22 +50,59 @@ function LifeOps:init()
     pcall(self.patchFileManagerHome, self)
     if self.ui.file_chooser or not self.ui.document then LifeOps._instance_fm = self end
     pcall(fixHomeDir)
-    -- the file browser just opened (start-up, or a book was closed): show home on top
-    if not self.ui.document and self:homeOn() then
+    self:setupTimer()
+    -- the file browser just opened (start-up, or a book was closed): show home on top,
+    -- and the Morning Edition over it if the morning hasn't been done yet
+    if not self.ui.document then
         UIManager:nextTick(function()
-            if self.ui.file_chooser and not self.ui.document then self:showHome() end
+            if not (self.ui.file_chooser and not self.ui.document) then return end
+            if self:homeOn() then self:showHome() end
+            if Today.shouldShow() then self:showMorning() end
         end)
     end
 end
 
--- KOReader's home folder should be the books folder, not the top of the Kindle
-local function fixHomeDir()
-    local lfs = require("libs/libkoreader-lfs")
-    local h = G_reader_settings:readSetting("home_dir")
-    if (not h or h == "/mnt/us" or h == "/mnt/us/") and lfs.attributes("/mnt/us/documents", "mode") == "directory" then
-        G_reader_settings:saveSetting("home_dir", "/mnt/us/documents")
+-- ---------- the Morning Edition ----------
+
+function LifeOps:showMorning()
+    local m = LifeOps._morning
+    if m and m.shown then m:reload(); return end
+    m = Morning:new{
+        on_leave = function()
+            local fm = LifeOps._instance_fm
+            if fm and fm.ui.file_chooser and not fm.ui.document and fm:homeOn() then fm:showHome() end
+        end,
+    }
+    LifeOps._morning = m
+    UIManager:show(m, "full")
+    m.shown = true
+    if os.getenv("LIFEOPS_DEBUG_MORNING") then -- test hook (desktop only)
+        UIManager:scheduleIn(2, function() if m.bb then m.bb:writePNG(os.getenv("LIFEOPS_DEBUG_MORNING")) end end)
     end
 end
+
+-- the reading timer: tick the bottom line once a minute, say when it's done
+function LifeOps:setupTimer()
+    if LifeOps._timer_ready then return end
+    LifeOps._timer_ready = true
+    local function repaint()
+        local rui = require("apps/reader/readerui").instance
+        if rui and rui.document then UIManager:setDirty(rui.dialog, "ui") end
+    end
+    Timer.onTick = repaint
+    Timer.onDone = function(t)
+        if t.tag == "morning" then
+            local s = Today.state()
+            Today.mark(s, "reading", "done")
+            Today.finish(s)
+        end
+        repaint()
+        UIManager:show(InfoMessage:new{
+            text = string.format(_("That's your %d minutes. Keep going if you like."), t.minutes or 0), timeout = 5 })
+    end
+    Timer.schedule()
+end
+
 
 function LifeOps:homeOn() return G_reader_settings:nilOrTrue("lifeops_home") end
 
@@ -129,7 +179,11 @@ function LifeOps:rememberChapter()
     end
 end
 
-function LifeOps:onSuspend() self:rememberChapter() end
+function LifeOps:onSuspend()
+    self:rememberChapter()
+    local m = LifeOps._morning
+    if m and m.shown then pcall(m.onSuspend, m) end
+end
 
 function LifeOps:chromeOn() return G_reader_settings:nilOrTrue("lifeops_chrome") end
 
@@ -197,6 +251,10 @@ function LifeOps:addToMainMenu(menu_items)
                 if self.ui.document then self.ui:onClose() end
                 UIManager:nextTick(function() me:showHome() end)
             end },
+            { text = _("Open my morning"), callback = function()
+                local me = LifeOps._instance_fm or self
+                UIManager:nextTick(function() me:showMorning() end)
+            end },
             { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },
             { text = _("Test connection (saves nothing)"), callback = function() self:sync({ manual = true, dry_run = true }) end },
             {
@@ -248,6 +306,11 @@ function LifeOps:addToMainMenu(menu_items)
                 end,
             },
             {
+                text = _("Show my morning when I wake the Kindle"),
+                checked_func = function() return G_reader_settings:nilOrTrue("lifeops_today") end,
+                callback = function() G_reader_settings:flipNilOrTrue("lifeops_today") end,
+            },
+            {
                 text = _("Sync when I wake the Kindle"),
                 checked_func = function() return G_reader_settings:nilOrTrue("lifeops_auto") end,
                 callback = function() G_reader_settings:flipNilOrTrue("lifeops_auto") end,
@@ -267,6 +330,15 @@ end
 
 -- Wake: run a sync if one is due. Small delay so the screen redraws first.
 function LifeOps:onResume()
+    Timer.check()
+    -- only one plugin instance should open the Morning Edition (the top-most app)
+    local rui = require("apps/reader/readerui").instance
+    local mine = (rui and rui.document) and (self.ui == rui) or (not (rui and rui.document) and self.ui.file_chooser)
+    if mine then
+        local m = LifeOps._morning
+        if m and m.shown then pcall(m.onResume, m); m:refresh(true)
+        elseif Today.shouldShow() then UIManager:scheduleIn(0.5, function() self:showMorning() end) end
+    end
     if not G_reader_settings:nilOrTrue("lifeops_auto") or not Api.tokens() then return end
     local due = Core.isDue(Store.read("state", {}), os.time())
     if due then UIManager:scheduleIn(2, function() self:sync({ auto = true }) end) end
@@ -362,6 +434,8 @@ function LifeOps:doSync(opts)
     state.last_sync = now
     state.last_error = nil
     Store.write("state", state)
+    local m = LifeOps._morning
+    if m and m.shown then pcall(m.reload, m) end
 
     -- 5. a newer version of this plugin? install it and restart
     if self:checkUpdate(opts.manual) then return end

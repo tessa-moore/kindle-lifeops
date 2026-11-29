@@ -116,6 +116,22 @@ function Core.buildSync(books, stat_rows, highlights, now, device)
     return body
 end
 
+-- a random id for each entry written on the Kindle (Life Ops dedupes on it)
+local seeded = false
+function Core.uuid()
+    if not seeded then
+        local f = io.open("/dev/urandom", "rb")
+        local extra = 0
+        if f then local b = f:read(4) or ""; f:close(); for i = 1, #b do extra = extra * 256 + b:byte(i) end end
+        math.randomseed((os.time() + math.floor((os.clock() * 1e6)) + extra) % 2147483647)
+        seeded = true
+    end
+    return (("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"):gsub("[xy]", function(c)
+        local v = c == "x" and math.random(0, 15) or math.random(8, 11)
+        return string.format("%x", v)
+    end))
+end
+
 -- The "logical day": 00:00-04:59 belongs to the day before (Life Ops' rule)
 function Core.logicalDate(ts)
     local t = os.date("*t", ts)

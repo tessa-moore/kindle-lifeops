@@ -162,8 +162,17 @@ function Today.finish(s, stale)
     for _, st in ipairs(Today.STEPS) do
         if s.steps[st.id] == "done" then table.insert(done, st.id) else table.insert(skipped, st.id) end
     end
-    Today.queue("morning_done", { steps_done = done, steps_skipped = skipped, puzzle = s.puzzle },
-        stale and s.last_at or nil)
+    -- a morning wrapped up the next day still belongs to its own day: stamp it with the
+    -- last thing done that morning, or 9 AM on that date if nothing was marked
+    local when = nil
+    if stale then
+        when = s.last_at
+        if not when then
+            local y, m, d = tostring(s.date):match("(%d+)%-(%d+)%-(%d+)")
+            if y then when = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 9 }) end
+        end
+    end
+    Today.queue("morning_done", { date = s.date, steps_done = done, steps_skipped = skipped, puzzle = s.puzzle }, when)
     s.sent = true
     if not stale then Today.save(s) end
 end

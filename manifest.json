@@ -1,6 +1,6 @@
 {
- "version": 22,
- "notes": "Audit fixes: tighter headlines, round brain-dump bullets, your work words in spell check, habit ticks keep their exact order, and a safer send if Life Ops ever turns an entry down.",
+ "version": 23,
+ "notes": "Overnight hardening: a morning finished after midnight is logged to its own day; Readest no longer double-syncs on wake",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

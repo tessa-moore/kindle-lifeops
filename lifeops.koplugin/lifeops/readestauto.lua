@@ -25,6 +25,14 @@ end
 
 function R.signedIn(ui) return plugin(ui) ~= nil end
 
+-- Newer Readest plugins already pull on wake (once Wi-Fi is really back), push
+-- after page turns and on close, and retry a failed push on reconnect. With one
+-- of those, doing it here as well would only cause double pulls ("jump to
+-- page?" twice), so this just makes sure its auto sync is on.
+local function handlesItself(r)
+    return r.scheduleWakePull ~= nil or r.onResume ~= nil
+end
+
 -- switch Readest's own auto sync on, once
 function R.ensureAuto(ui)
     if not R.on() then return end
@@ -40,7 +48,7 @@ end
 function R.onSuspend(ui)
     if not R.on() or not (ui and ui.document) then return end
     local r = plugin(ui)
-    if not r then return end
+    if not r or handlesItself(r) then return end
     if NetworkMgr:isConnected() then
         local ok = pcall(r.pushBookConfig, r, false)
         log(ok and "pushed place before sleep" or "push before sleep failed")
@@ -53,7 +61,7 @@ end
 function R.catchUp(ui)
     if not R.on() or not (ui and ui.document) or not NetworkMgr:isConnected() then return end
     local r = plugin(ui)
-    if not r then return end
+    if not r or handlesItself(r) then return end
     local ok = pcall(r.pullBookConfig, r, false)
     log(ok and "pulled latest place" or "pull failed")
     local pend = Store.read("readest-pending", {})

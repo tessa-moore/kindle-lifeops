@@ -1,6 +1,6 @@
 {
- "version": 24,
- "notes": "Light panel: one-tap light/dark, brightness and warmth that never change the mode. Half-moon on the home screen, tap the clock while reading.",
+ "version": 25,
+ "notes": "Your Fable Finished list is now part of your read books: matching Kindle books show as read, and All finished books lists the rest.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -10,6 +10,7 @@
   "lifeops/collect.lua",
   "lifeops/core.lua",
   "lifeops/day.lua",
+  "lifeops/fable.lua",
   "lifeops/games.lua",
   "lifeops/home.lua",
   "lifeops/library.lua",

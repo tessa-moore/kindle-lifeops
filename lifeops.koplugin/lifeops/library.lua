@@ -131,6 +131,11 @@ function Library.load()
                 b.status = s.status or (b.pct >= 0.995 and "complete") or (b.pct > 0 and "reading") or "new"
             end
         end
+        -- finished elsewhere (her Fable "Finished" list): counts as read here too
+        if b.status == "new" then
+            local ok, Fable = pcall(require, "lifeops/fable")
+            if ok and Fable.match(b.title, b.authors) then b.status = "complete"; b.fable = true end
+        end
         table.insert(books, b)
     end
     if BIM and #missing_covers > 0 then

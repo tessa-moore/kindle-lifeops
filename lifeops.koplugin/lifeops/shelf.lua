@@ -470,9 +470,24 @@ function Shelf:drawFinished()
     local x, w = px(24), self.W - px(48)
     local y = self:header("Stats")
     y = self:bigTitle("Your reading", "Finished books", x, y, w)
-    local list = {}
-    for _, b in pairs(self.by_md5) do if b.status == "complete" then table.insert(list, b) end end
-    table.sort(list, function(a, b) return (a.finished_on or "") > (b.finished_on or "") end)
+    -- finished on the Kindle (newest first), then her Fable list for the rest
+    local list, have = {}, {}
+    local Fable = require("lifeops/fable")
+    for _, b in ipairs(self.books or {}) do
+        if b.status == "complete" then
+            table.insert(list, b); have[Fable.key(b.title)] = true
+            local f = b.fable and Fable.match(b.title, b.authors)
+            if f then have[Fable.key(f.title)] = true end
+        end
+    end
+    table.sort(list, function(a, b)
+        if (a.finished_on ~= nil) ~= (b.finished_on ~= nil) then return a.finished_on ~= nil end
+        if a.finished_on then return a.finished_on > b.finished_on end
+        return (a.title or "") < (b.title or "")
+    end)
+    for _, f in ipairs(Fable.books()) do
+        if not have[f.key] then table.insert(list, f) end
+    end
     local rh = px(64)
     local per = math.floor((self.H - px(60) - y) / rh)
     local pages = math.max(1, math.ceil(#list / per))
@@ -486,7 +501,7 @@ function Shelf:drawFinished()
         self:text((b.author or "") .. (b.finished_on and (" · " .. shortDate(b.finished_on) .. " " .. b.finished_on:sub(1, 4)) or ""), self.F.small, x + px(50), y + px(34), self:grey(), w - px(50))
         self:rule(x, y + rh - 1, w, self:line())
         local file = b.file
-        self:hit(x, y, w, rh, function() self:push({ name = "book", file = file }) end)
+        if file then self:hit(x, y, w, rh, function() self:push({ name = "book", file = file }) end) end
         y = y + rh
     end
     if pages > 1 then self:textCenter("‹   Page " .. self.route.page .. " of " .. pages .. "   ›", self.F.small, x, w, self.H - px(32), self:grey()) end

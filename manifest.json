@@ -1,6 +1,6 @@
 {
- "version": 28,
- "notes": "Home stats: today, this week (middle) and this month for minutes and pages.",
+ "version": 29,
+ "notes": "Morning fixes: data arrives first and retries after waking; choose your book; reading always last and Finish returns to the morning; timer menu; every check-in type; logic explanations; no Opening file box; good-thing story in the reader; On this day and a fact.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

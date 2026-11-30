@@ -529,8 +529,22 @@ function G.logic(self, p, x, y, w)
     y = y + px(8)
     if p.msg then self:text(p.msg, self.F.small, x, y, GREY, w); y = y + px(22) end
     if p.finished then
-        self:text(p.solved and "Solved. Every clue fits." or "Here's the answer.", self.F.ital, x, y, GREY)
-        return y + px(24)
+        self:text(p.solved and "Solved. Every clue fits." or "Here's the answer, and why.", self.F.ital, x, y, GREY)
+        y = y + px(28)
+        if not p.solved then
+            local lines = Puzzles.logicExplain(g)
+            if lines and #lines > 0 then
+                local ef = Canvas.face("DMSans-Regular.ttf", 12, "ffont")
+                for k, line in ipairs(lines) do
+                    self:text(tostring(k), self.F.small, x, y + px(1), GREY)
+                    y = y + self:para(line, ef, x + px(22), y, w - px(22), nil, 3) + px(5)
+                end
+            else
+                self:para("Work through the clues in order: each one rules something out until only one choice is left for each person.", self.F.small, x, y, w, GREY)
+                y = y + px(40)
+            end
+        end
+        return y
     end
     local gap = px(8)
     local hw = math.floor((w - gap) / 2)

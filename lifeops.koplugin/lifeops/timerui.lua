@@ -151,4 +151,63 @@ function Sheet:draw()
     table.insert(self.hits, 1, { x = 0, y = 0, w = self.W, h = a.y, fn = function() self:close() end })
 end
 
-return { TimeUp = TimeUp, Sheet = Sheet, wordsFor = wordsFor, currentPage = currentPage }
+-- ---------- while a timer runs: a small menu from tapping the time ----------
+
+local RunSheet = Canvas:extend{
+    name = "lifeops_timer_menu",
+    covers_fullscreen = false,
+    modal = true,
+}
+
+function RunSheet:setup()
+    local h = px(300)
+    self.area = { x = 0, y = self.H - h, w = self.W, h = h }
+end
+
+function RunSheet:draw()
+    local a = self.area
+    self.bb:paintRect(a.x, a.y, a.w, a.h, Canvas.WHITE)
+    self.bb:paintRect(a.x, a.y, a.w, px(1.5), Canvas.BLACK)
+    local x, w = px(24), self.W - px(48)
+    local y = a.y + px(18)
+    local t = Timer.get()
+    local left = Timer.text() or "Done"
+    self:text(left, Canvas.face("DMSans-Medium.ttf", 22), x, y)
+    local what = t.tag == "morning" and "Morning reading" or (t.tag == "night" and "Night reading" or "Reading timer")
+    self:textRight(what, self.F.small, x + w, y + px(8), Canvas.GREY)
+    y = y + px(44)
+    -- back to the edition this reading belongs to
+    if t.tag == "morning" or t.tag == "night" then
+        local label = t.tag == "morning" and "Back to the Morning Edition" or "Back to the Night Edition"
+        self:text(label, self.F.body, x, y + px(9))
+        self:textRight("›", self.F.body, x + w, y + px(9), Canvas.GREY)
+        self:rule(x, y + px(38), w, Canvas.TRACK)
+        self:hit(x, y, w, px(40), function()
+            self:close()
+            if self.on_edition then self.on_edition(t.tag) end
+        end)
+        y = y + px(52)
+    end
+    self:kicker("Change the time left", x, y)
+    y = y + px(18)
+    local steps = { -5, -1, 1, 5 }
+    local gap = px(10)
+    local bw = math.floor((w - gap * 3) / 4)
+    for i, d in ipairs(steps) do
+        local label = (d > 0 and "+" or "−") .. math.abs(d) .. " min"
+        self:button(label, x + (i - 1) * (bw + gap), y, bw, px(44), nil, function()
+            Timer.adjust(d)
+            self:refresh()
+            if self.on_change then self.on_change() end
+        end, self.F.btn, 12)
+    end
+    y = y + px(62)
+    self:button("End the timer now", x, y, w, px(44), nil, function()
+        Timer.stop()
+        self:close()
+        if self.on_change then self.on_change() end
+    end, self.F.btn, 12)
+    table.insert(self.hits, 1, { x = 0, y = 0, w = self.W, h = a.y, fn = function() self:close() end })
+end
+
+return { TimeUp = TimeUp, Sheet = Sheet, RunSheet = RunSheet, wordsFor = wordsFor, currentPage = currentPage }

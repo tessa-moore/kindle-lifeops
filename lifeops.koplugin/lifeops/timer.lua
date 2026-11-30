@@ -35,6 +35,18 @@ function Timer.set(field, value)
     put(t)
 end
 
+-- more or less time on a running timer (minutes, may be negative); never below 1 minute left
+function Timer.adjust(minutes)
+    local t = st()
+    if not t.ends then return end
+    local now = os.time()
+    t.ends = math.max(now + 60, t.ends + math.floor(minutes * 60))
+    t.minutes = math.max(1, (t.minutes or 0) + minutes)
+    t.due = nil
+    put(t)
+    Timer.schedule()
+end
+
 function Timer.running()
     local t = st()
     return t.ends ~= nil

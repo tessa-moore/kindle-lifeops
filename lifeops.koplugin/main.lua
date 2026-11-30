@@ -57,6 +57,7 @@ function LifeOps:init()
     pcall(function() require("lifeops/migrate").run() end)
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
+    self:patchOpenToast()
     pcall(self.patchFileManagerHome, self)
     pcall(self.patchEndOfBook, self)
     if self.ui.file_chooser or not self.ui.document then LifeOps._instance_fm = self end
@@ -72,7 +73,7 @@ function LifeOps:init()
             local back = Store.read("edition-return", {})
             if back.back then
                 Store.write("edition-return", {})
-                self:showToday("daytime", { page = back.page, ed_page = back.ed_page })
+                self:showToday(back.part or "daytime", { page = back.page, ed_page = back.ed_page })
             else
                 self:showTodayIfDue()
             end
@@ -209,6 +210,13 @@ function LifeOps.showTimeUp()
             elseif finish then
                 local rui = require("apps/reader/readerui").instance
                 if rui and rui.document then rui:onHome() end
+                -- a finished morning goes back to the Morning Edition, ticked off
+                if t.tag == "morning" then
+                    UIManager:scheduleIn(0.6, function()
+                        local fm = LifeOps._instance_fm
+                        if fm then fm:showToday("morning", { page = "front" }) end
+                    end)
+                end
             end
             local rui = require("apps/reader/readerui").instance
             if rui and rui.document then UIManager:setDirty(rui.dialog, "ui") end
@@ -218,6 +226,18 @@ end
 
 -- the timer panel (from the pill, or the menu)
 function LifeOps:showTimerSheet()
+    -- running: the small menu (back to the edition, change the time left, end it)
+    if Timer.running() then
+        UIManager:show(TimerUI.RunSheet:new{
+            on_change = function() if self.ui.dialog then UIManager:setDirty(self.ui.dialog, "ui") end end,
+            on_edition = function(tag)
+                local fm = LifeOps._instance_fm
+                local target = fm or self
+                UIManager:nextTick(function() target:showToday(tag == "night" and "night" or "morning") end)
+            end,
+        })
+        return
+    end
     local mins
     if self.chrome then
         local ok, info = pcall(self.chrome.pageInfo, self.chrome)
@@ -283,6 +303,25 @@ function LifeOps:patchFileManagerHome()
 end
 
 -- finishing a book: mark it finished and show "You finished…" with what's next
+-- no "Opening file '…'" box every time a book opens
+function LifeOps:patchOpenToast()
+    local ReaderUI = require("apps/reader/readerui")
+    if ReaderUI._lifeops_quiet_open then return end
+    ReaderUI._lifeops_quiet_open = true
+    local orig = ReaderUI.showReaderCoroutine
+    ReaderUI.showReaderCoroutine = function(rui, file, provider, seamless)
+        local InfoMessage = require("ui/widget/infomessage")
+        local origNew = InfoMessage.new
+        InfoMessage.new = function(cls, o)
+            if type(o) == "table" and type(o.text) == "string" and o.text:find("^Opening file") then o.invisible = true end
+            return origNew(cls, o)
+        end
+        local ok, err = pcall(orig, rui, file, provider, seamless)
+        InfoMessage.new = origNew
+        if not ok then error(err) end
+    end
+end
+
 function LifeOps:patchEndOfBook()
     local ok, ReaderStatus = pcall(require, "apps/reader/modules/readerstatus")
     if not ok or ReaderStatus._lifeops_patched then return end
@@ -390,7 +429,8 @@ function LifeOps:onReaderReady()
             id = "lifeops_timer_pill",
             ges = "tap",
             screen_zone = { ratio_x = 0, ratio_y = 0.95, ratio_w = 0.3, ratio_h = 0.05 },
-            overrides = { "tap_forward", "tap_backward", "readerfooter_tap", "readermenu_tap", "readerconfigmenu_tap" },
+            overrides = { "tap_forward", "tap_backward", "readerfooter_tap", "readermenu_tap", "readerconfigmenu_tap",
+                "tap_left_bottom_corner", "tap_right_bottom_corner" },
             handler = function()
                 if Timer.running() and self:chromeOn() then self:showTimerSheet(); return true end
                 return false
@@ -662,17 +702,38 @@ function LifeOps:sync(opts)
     local wifi_was_on = NetworkMgr:isWifiOn()
     busy = true
     if opts.auto then toast(_("Syncing…"), 2) end
+    local tries = opts.tries or 0
+    local finished = false
+    -- the morning (or day/night) bundle still missing after this attempt? try again soon:
+    -- waking often means Wi-Fi is still connecting, or the first request fails
+    local function retryIfNeeded()
+        if not opts.auto or tries >= 3 then return end
+        if not Core.isDue(Store.read("state", {}), os.time()) then return end
+        local fetched = (Store.read("state", {}).fetched or {})[Core.logicalDate(os.time()) .. ":" .. Core.part(os.time())]
+        if fetched then return end
+        local wait = ({ 20, 60, 180 })[tries + 1]
+        Api.log("sync: today's page not in yet, trying again in " .. wait .. "s")
+        UIManager:scheduleIn(wait, function() self:sync({ auto = true, tries = tries + 1 }) end)
+    end
     NetworkMgr:runWhenOnline(function()
+        if finished then return end
         local ok, err = pcall(function() self:doSync(opts) end)
+        finished = true
         busy = false
-        if not ok then logger.err("LifeOps sync failed", err) end
+        if not ok then logger.err("LifeOps sync failed", err); Api.log("sync error: " .. tostring(err)) end
         self:onlineChores()
+        retryIfNeeded()
         if opts.auto and not wifi_was_on and not CalibreAuto.connected() then
             UIManager:scheduleIn(1, function() NetworkMgr:turnOffWifi() end)
         end
     end)
-    -- runWhenOnline may never call back (Wi-Fi refused); don't stay locked
-    UIManager:scheduleIn(90, function() busy = false end)
+    -- runWhenOnline may never call back (Wi-Fi still connecting, or refused): unlock and retry
+    UIManager:scheduleIn(75, function()
+        if finished then return end
+        finished = true
+        busy = false
+        retryIfNeeded()
+    end)
 end
 
 function LifeOps:doSync(opts)
@@ -724,7 +785,37 @@ function LifeOps:doSync(opts)
         end
     end
 
-    -- 2. reading
+    -- 2. what's on screen first: this part of the day's bundle and the weather, so the
+    -- morning fills in straight away even if a slower step below fails
+    local part = Core.part(now)
+    local prev = Store.read("today-" .. part, {})
+    local have = part == "daytime" and prev.date == Core.logicalDate(now) and type(prev.edition) == "table"
+        and prev.edition.version or nil
+    local today = Api.today(part, have)
+    if not today then today = Api.today(part, have) end -- the first request after waking can fail
+    if today then
+        if type(today.settings) == "table" then
+            Store.write("kindle-settings", today.settings)
+            Core.setParts(today.settings.parts)
+        end
+        if today.edition == "unchanged" then today.edition = prev.edition end
+        Store.write("today-" .. part, today)
+        state.fetched = state.fetched or {}
+        state.fetched[Core.logicalDate(now) .. ":" .. part] = now
+        -- forget fetch marks older than a week
+        for k in pairs(state.fetched) do
+            if k:sub(1, 10) < os.date("%Y-%m-%d", now - 7 * 86400) then state.fetched[k] = nil end
+        end
+    end
+
+    pcall(Weather.fetch)
+    Store.write("state", state)
+    do
+        local m = LifeOps._today
+        if m and m.shown then pcall(m.reload, m); pcall(UIManager.forceRePaint, UIManager) end
+    end
+
+    -- 3. reading
     local books, rows, highlights = Collect.gather(since)
     local body = Core.buildSync(books, rows, highlights, now)
     body.dry_run = opts.dry_run or false
@@ -733,9 +824,13 @@ function LifeOps:doSync(opts)
         state.last_error = err
         Store.write("state", state)
         if opts.manual then toast(_("Sync failed: ") .. tostring(err), 4) end
-        return
+        if opts.dry_run then return end
+        res = { failed = true }
+        table.insert(report, "Reading not sent: " .. tostring(err) .. " (will retry)")
     end
-    if opts.dry_run then
+    if res.failed then
+        -- keep going: months, stats and the update check don't depend on it
+    elseif opts.dry_run then
         table.insert(report, string.format("Would send %d books, %d sittings, %d highlights",
             res.would_books_upserted or 0, res.would_sessions_inserted or 0, res.would_highlights_inserted or 0))
     else
@@ -774,10 +869,7 @@ function LifeOps:doSync(opts)
         end
     end)
 
-    -- weather for the morning (Open-Meteo, no account needed)
-    pcall(Weather.fetch)
-
-    -- 3. stats for home and lock screens
+    -- 4. stats for home and lock screens
     local stats = Api.stats()
     if stats then Store.write("stats", stats) end
     -- books finished elsewhere: once Life Ops keeps the list, it's the one to use
@@ -795,29 +887,8 @@ function LifeOps:doSync(opts)
         end
     end
 
-    -- 4. the Today bundle for this part of the day
-    local part = Core.part(now)
-    local prev = Store.read("today-" .. part, {})
-    local have = part == "daytime" and prev.date == Core.logicalDate(now) and type(prev.edition) == "table"
-        and prev.edition.version or nil
-    local today = Api.today(part, have)
-    if today then
-        if type(today.settings) == "table" then
-            Store.write("kindle-settings", today.settings)
-            Core.setParts(today.settings.parts)
-        end
-        if today.edition == "unchanged" then today.edition = prev.edition end
-        Store.write("today-" .. part, today)
-        state.fetched = state.fetched or {}
-        state.fetched[Core.logicalDate(now) .. ":" .. part] = now
-        -- forget fetch marks older than a week
-        for k in pairs(state.fetched) do
-            if k:sub(1, 10) < os.date("%Y-%m-%d", now - 7 * 86400) then state.fetched[k] = nil end
-        end
-    end
-
     state.last_sync = now
-    state.last_error = nil
+    if not res.failed then state.last_error = nil end
     Store.write("state", state)
     local m = LifeOps._today
     if m and m.shown then pcall(m.reload, m) end

@@ -380,10 +380,124 @@ function P.logic(seed, n)
     end
     local answer = {}
     for p = 1, n do answer[p] = { sa[p], sb[p] } end
+    local raw = {}
+    for k, c in ipairs(clues) do raw[k] = { t = c.t, cat = c.cat, p = c.p, i = c.i, j = c.j, yes = c.yes } end
     return {
         people = people, cats = { A.name, B.name }, items = { ai, bi },
-        clues = text, answer = answer, n = n,
+        clues = text, answer = answer, n = n, raw = raw,
+        verbs = { A.yes, B.yes },
     }
+end
+
+-- Why the answer is the answer: the deductions in order, in plain sentences, each
+-- with its reason (which clue, or what's already taken). Ends with whatever is left.
+function P.logicExplain(g)
+    if type(g) ~= "table" or type(g.raw) ~= "table" then return nil end
+    local n = g.n
+    local who, it = g.people, g.items
+    local verbs = g.verbs or { "has", "has" }
+    local poss, why = { {}, {} }, { {}, {} } -- poss[c][p][i]; why[c][p][i] = reason it was ruled out
+    for c = 1, 2 do for p = 1, n do poss[c][p], why[c][p] = {}, {} for i = 1, n do poss[c][p][i] = true end end end
+    local link, lwhy = {}, {}
+    for i = 1, n do link[i], lwhy[i] = {}, {} for j = 1, n do link[i][j] = true end end
+    local lines, done = {}, { {}, {} }
+    local function say(t) lines[#lines + 1] = t end
+    local function only(t) local k, cnt = nil, 0 for x = 1, n do if t[x] then k, cnt = x, cnt + 1 end end return cnt == 1 and k or nil end
+    local function rule(c, p, i, reason) if poss[c][p][i] then poss[c][p][i] = false; why[c][p][i] = reason; return true end end
+    local function place(c, p, i)
+        done[c][p] = true
+        for k = 1, n do if k ~= i then rule(c, p, k, "has " .. it[c][i]) end end
+        for q = 1, n do if q ~= p then rule(c, q, i, "taken by " .. who[p]) end end
+    end
+    local function join(list)
+        if #list == 1 then return list[1] end
+        return table.concat(list, ", ", 1, #list - 1) .. " and " .. list[#list]
+    end
+    -- reasons the other items are out for person p, grouped: "toast and a banana are taken, clue 5 rules out granola"
+    local function reasonsFor(c, p, keep)
+        local taken, byclue = {}, {}
+        for k = 1, n do
+            if k ~= keep then
+                local r = why[c][p][k] or ""
+                if r:find("^taken") then taken[#taken + 1] = it[c][k]
+                else byclue[r] = byclue[r] or {}; table.insert(byclue[r], it[c][k]) end
+            end
+        end
+        local parts = {}
+        if #taken > 0 then parts[#parts + 1] = join(taken) .. (#taken == 1 and " is" or " are") .. " taken" end
+        for r, items in pairs(byclue) do
+            if r:find("^clue") then parts[#parts + 1] = r .. " rules out " .. join(items)
+            elseif r ~= "" then parts[#parts + 1] = join(items) .. " " .. (#items == 1 and "doesn't" or "don't") .. " fit (" .. r .. ")" end
+        end
+        return join(parts)
+    end
+    -- 1. the clues: direct ones placed straight away, the rest noted
+    for k, c in ipairs(g.raw) do
+        local tag = "clue " .. k
+        if c.t == "has" then
+            if c.yes then
+                place(c.cat, c.p, c.i)
+                say("Clue " .. k .. " says it outright: " .. who[c.p] .. " " .. verbs[c.cat] .. " " .. it[c.cat][c.i] .. ".")
+            else rule(c.cat, c.p, c.i, tag) end
+        elseif c.yes then
+            for j = 1, n do if j ~= c.j and link[c.i][j] then link[c.i][j] = false; lwhy[c.i][j] = tag end end
+            for i = 1, n do if i ~= c.i and link[i][c.j] then link[i][c.j] = false; lwhy[i][c.j] = tag end end
+        else link[c.i][c.j] = false; lwhy[c.i][c.j] = tag end
+    end
+    -- 2. keep going until nothing changes
+    local changed, guard = true, 0
+    while changed and guard < 60 do
+        changed, guard = false, guard + 1
+        -- the link between categories: what a placed person can't have
+        for p = 1, n do
+            local ai, bj = only(poss[1][p]), only(poss[2][p])
+            for i = 1, n do for j = 1, n do
+                if not link[i][j] then
+                    if ai == i and rule(2, p, j, lwhy[i][j] or "the clues") then changed = true end
+                    if bj == j and rule(1, p, i, lwhy[i][j] or "the clues") then changed = true end
+                end
+            end end
+            if ai and not done[2][p] then
+                local j = only(link[ai])
+                if j then
+                    place(2, p, j)
+                    say("The one who " .. verbs[1] .. " " .. it[1][ai] .. " " .. verbs[2] .. " " .. it[2][j] .. ", and that's " .. who[p] .. ".")
+                    changed = true
+                end
+            end
+        end
+        for c = 1, 2 do
+            for p = 1, n do
+                local i = only(poss[c][p])
+                if i and not done[c][p] then
+                    local r = reasonsFor(c, p, i)
+                    place(c, p, i)
+                    say(who[p] .. " " .. verbs[c] .. " " .. it[c][i] .. (r ~= "" and (": " .. r .. ".") or "."))
+                    changed = true
+                end
+            end
+            for i = 1, n do
+                local cand, cnt = nil, 0
+                for p = 1, n do if poss[c][p][i] then cand, cnt = p, cnt + 1 end end
+                if cnt == 1 and not done[c][cand] then
+                    place(c, cand, i)
+                    say("Nobody else can be the one who " .. verbs[c] .. " " .. it[c][i] .. ", so it's " .. who[cand] .. ".")
+                    changed = true
+                end
+            end
+        end
+    end
+    -- 3. whatever's left over
+    for p = 1, n do
+        local left = {}
+        for c = 1, 2 do
+            if not done[c][p] then left[#left + 1] = verbs[c] .. " " .. it[c][g.answer[p][c]] end
+        end
+        if #left > 0 then
+            say("That leaves " .. who[p] .. ", who " .. join(left) .. " (the only way every clue still fits).")
+        end
+    end
+    return lines
 end
 
 -- ---------- Which puzzle today ----------

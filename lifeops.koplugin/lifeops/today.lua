@@ -119,12 +119,9 @@ end
 function Today.checkins(bundle, s)
     local out = {}
     if s.checkins_dismissed then return out end
+    -- every question Life Ops sends (any type: the page maps each onto a control)
     for _, c in ipairs(type(bundle.checkins) == "table" and bundle.checkins or {}) do
-        local t = c.type
-        if c.id and not s.answered[c.id] and (t == "scale" or t == "choice" or t == "yesno" or t == "text"
-            or t == "multi" or t == "counter") then
-            table.insert(out, c)
-        end
+        if type(c) == "table" and c.id and not s.answered[c.id] then table.insert(out, c) end
     end
     return out
 end

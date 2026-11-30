@@ -78,6 +78,7 @@ end
 
 function Morning:stepIndex(id)
     if id == "play" then id = "puzzle" end
+    if id == "readpick" or id == "readlist" then id = "reading" end
     for i, s in ipairs(self.steps) do if s.id == id then return i end end
 end
 
@@ -242,25 +243,88 @@ function Morning:commitCheckins(list)
 end
 
 -- one check-in question with its answer controls; returns the height used
+-- every question type Life Ops uses on the phone, mapped onto the Kindle's controls
+local TYPE_ALIASES = {
+    number = "counter", count = "counter", stepper = "counter", integer = "counter", duration = "counter",
+    rating = "scale", slider = "scale", range = "scale",
+    boolean = "yesno", bool = "yesno", checkbox = "yesno", toggle = "yesno",
+    choice = "single", select = "single", radio = "single", dropdown = "single",
+    tags = "multi", multiselect = "multi", multi_select = "multi", checklist = "multi",
+    textarea = "text", note = "text", long_text = "text", short_text = "text",
+    clock = "time",
+}
+function Morning.checkinType(c)
+    local t = tostring(c.type or ""):lower()
+    t = TYPE_ALIASES[t] or t
+    if t == "counter" or t == "scale" or t == "yesno" or t == "single" or t == "multi" or t == "text" or t == "time" then return t end
+    if type(c.options) == "table" and #c.options > 0 then return "single" end
+    if tonumber(c.min) and tonumber(c.max) then return "scale" end
+    return "text"
+end
+
+local function clockAdd(hhmm, mins)
+    local h, m = tostring(hhmm or ""):match("^(%d+):(%d+)")
+    local total = (tonumber(h) or 22) * 60 + (tonumber(m) or 0) + mins
+    total = total % (24 * 60)
+    return string.format("%02d:%02d", math.floor(total / 60), total % 60)
+end
+
+local function clockLabel(hhmm)
+    local h, m = tostring(hhmm):match("^(%d+):(%d+)")
+    h, m = tonumber(h), tonumber(m)
+    if not h then return hhmm end
+    local ap = h >= 12 and "PM" or "AM"
+    local h12 = h % 12 == 0 and 12 or h % 12
+    return string.format("%d:%02d %s", h12, m, ap)
+end
+
 function Morning:checkin(c, x, y, w, caption)
     local pend = self.s.pending
-    local t = c.type
+    local t = Morning.checkinType(c)
     local y0 = y
     local opts = type(c.options) == "table" and c.options or {}
     if t == "yesno" and #opts == 0 then opts = { "Yes", "No" } end
-    if t == "scale" and #opts == 0 then opts = { "1", "2", "3", "4", "5" } end
+    if t == "scale" and #opts == 0 then
+        local lo, hi = tonumber(c.min) or 1, tonumber(c.max) or 5
+        if hi - lo > 9 then hi = lo + 9 end
+        for v = lo, hi do opts[#opts + 1] = tostring(v) end
+    end
     local qf = Canvas.face("CormorantGaramond-SemiBold.ttf", 19)
+
+    if t == "time" then
+        -- a clock time (bedtime, wake time): −/+ 15 minutes from Life Ops' default
+        local bw = px(50)
+        local v = pend[c.id] or c.default or c.from or "22:30"
+        local lh = self:lineHeight(qf)
+        self:para(c.question or "", qf, x, y + math.floor((bw - lh) / 2), w - 3 * bw - px(60))
+        local right = x + w
+        self:button("+", right - bw, y, bw, bw, nil, function() pend[c.id] = clockAdd(v, 15); self:refresh() end, self.F.numbig)
+        self:button("−", right - 3 * bw - px(50), y, bw, bw, nil, function() pend[c.id] = clockAdd(v, -15); self:refresh() end, self.F.numbig)
+        local mid = right - 2 * bw - px(45)
+        self:textCenter(clockLabel(v), self.F.num, mid - px(10), bw + px(60), y + px(12))
+        if not pend[c.id] then
+            self:textCenter("tap ± to set", self.F.small, mid - px(10), bw + px(60), y + bw - px(4), self:grey())
+        end
+        return bw + px(10)
+    end
 
     if t == "counter" then
         local bw = px(50)
-        local v = pend[c.id] or c.from or 0
+        local step = tonumber(c.step) or 1
+        local lo, hi = tonumber(c.min) or 0, tonumber(c.max)
+        local v = pend[c.id] or c.from or c.default or lo
         local lh = self:lineHeight(qf)
         self:para(c.question or "", qf, x, y + math.floor((bw - lh) / 2), w - 3 * bw - px(20))
         local right = x + w
-        self:button("+", right - bw, y, bw, bw, nil, function() pend[c.id] = v + 1; self:refresh() end, self.F.numbig)
-        self:button("−", right - 3 * bw - px(10), y, bw, bw, nil, function() pend[c.id] = math.max(0, v - 1); self:refresh() end, self.F.numbig)
+        self:button("+", right - bw, y, bw, bw, nil, function()
+            local nv = v + step
+            if hi then nv = math.min(hi, nv) end
+            pend[c.id] = nv; self:refresh()
+        end, self.F.numbig)
+        self:button("−", right - 3 * bw - px(10), y, bw, bw, nil, function() pend[c.id] = math.max(lo, v - step); self:refresh() end, self.F.numbig)
         local mid = right - 2 * bw - px(5)
-        self:textCenter(tostring(v), self.F.numbig, mid - px(10), bw + px(20), y + px(2))
+        local shown = (math.floor(v) == v) and tostring(math.floor(v)) or tostring(v)
+        self:textCenter(shown, self.F.numbig, mid - px(10), bw + px(20), y + px(2))
         if c.unit then self:textCenter(c.unit, self.F.small, mid - px(10), bw + px(20), y + px(32), self:grey()) end
         y = y + bw
         if caption then self:text(CAPTION.counter, self.F.small, x, y + px(10), self:grey()); y = y + px(26) end
@@ -284,6 +348,13 @@ function Morning:checkin(c, x, y, w, caption)
     local gap = px(8)
     local bh = px(t == "yesno" and 42 or 40)
     local bw = math.floor((w - (per - 1) * gap) / per)
+    -- long labels ("Heavy screen use late") get fewer per row instead of being cut off
+    local widest = 0
+    for _, o in ipairs(opts) do widest = math.max(widest, self:width("✓ " .. tostring(o), self.F.btn) + px(20)) end
+    while per > 2 and widest > bw do
+        per = per - 1
+        bw = math.floor((w - (per - 1) * gap) / per)
+    end
     for i, o in ipairs(opts) do
         local r, col = math.floor((i - 1) / per), (i - 1) % per
         local bx, by = x + col * (bw + gap), y + r * (bh + gap)
@@ -317,9 +388,10 @@ function Morning:checkinPages(due)
     local pages, cur, used = {}, {}, 0
     local room = px(600)
     for _, c in ipairs(due) do
+        local ct = Morning.checkinType(c)
         local nopts = type(c.options) == "table" and #c.options or 2
-        local per = nopts <= 5 and 5 or 4
-        local est = c.type == "counter" and px(86) or (c.type == "text" and px(106)
+        local per = nopts <= 5 and 5 or 3
+        local est = (ct == "counter" or ct == "time") and px(86) or (ct == "text" and px(106)
             or (px(70) + math.ceil(nopts / per) * px(48) - px(8)))
         if used + est > room and #cur > 0 then table.insert(pages, cur); cur, used = {}, 0 end
         table.insert(cur, c)
@@ -626,6 +698,10 @@ function Morning:drawFront()
 
     local due = self:dueCheckins()
     self.front_checkins = { due[1], due[2] }
+    -- check-ins on the front only when they fit above the glance and the step list;
+    -- otherwise one row that opens them on their own page
+    local fit_limit = self.H - px(110) - px(300)
+    local hits_before, y_before = #self.hits, y
     if due[1] then
         local top = y
         local ix, iw = x + px(14), w - px(28)
@@ -644,8 +720,24 @@ function Morning:drawFront()
             self:refresh(true)
         end)
         yy = yy + px(16)
-        self:box(x, top, w, yy - top, self:fg())
-        y = yy + px(16)
+        if yy > fit_limit then
+            -- too tall: wipe what was drawn and offer it as a row instead
+            for k = #self.hits, hits_before + 1, -1 do table.remove(self.hits, k) end
+            self.bb:paintRect(0, y_before - px(2), self.W, yy - y_before + px(20), self:bg())
+            self.front_checkins = {}
+            y = y_before
+            local n = #due
+            local rh0 = px(44)
+            self:box(x, y, w, rh0, self:fg())
+            self:kicker("Before you begin · check-in", x + px(14), y + px(8))
+            self:text(n .. (n == 1 and " question" or " questions"), self.F.body, x + px(14), y + px(20), self:fg())
+            self:textRight("Answer ›", self.F.small, x + w - px(14), y + px(22), self:grey())
+            self:hit(x, y, w, rh0, function() self:go("checkins") end)
+            y = y + rh0 + px(16)
+        else
+            self:box(x, top, w, yy - top, self:fg())
+            y = yy + px(16)
+        end
     end
 
     y = self:glance(x, y, w) + px(8)
@@ -676,7 +768,9 @@ function Morning:drawFront()
         local _, nd, tot = self:habitList()
         table.insert(rows, 1, { "Habits · " .. nd .. " of " .. tot .. " done", {}, "habits" })
     end
+    local row_limit = self.H - px(110) - rh
     for _, row in ipairs(rows) do
+        if y > row_limit then break end
         local mins, present, all_done, any_skip = 0, false, true, false
         for _, id in ipairs(row[2]) do
             local i = self:stepIndex(id)
@@ -708,17 +802,24 @@ function Morning:drawFront()
             y = y + rh
         end
     end
-    if not self.bundle.date then
+    if not self.bundle.date and y < self.H - px(160) then
         y = y + px(10)
-        self:para("Word of the day, one good thing and your calendar arrive with the next sync.", self.F.ital, x, y, w, self:grey())
+        self:para("Word of the day, one good thing and your calendar are on their way.", self.F.ital, x, y, w, self:grey())
     end
 
     local by = self.H - px(110)
     local mins = 0
     for _, st in ipairs(self.steps) do if not self.s.steps[st.id] then mins = mins + st.mins end end
+    local remaining = 0
+    for _, st in ipairs(self.steps) do if not self.s.steps[st.id] then remaining = remaining + 1 end end
+    local rui = require("apps/reader/readerui").instance
+    if self.s.started and remaining == 0 then
+        -- all done (back here after the reading timer)
+        self:bigButton("Your morning is done", "Go to my library", by, function() self:leave() end)
+        return
+    end
     self:bigButton(self.s.started and "Carry on with my morning" or "Begin my morning",
         "About " .. mins .. " minutes · skip anything", by, function() self:begin() end)
-    local rui = require("apps/reader/readerui").instance
     self:link((rui and rui.document) and "Back to my book" or "Go to my library", by + px(78), function() self:leave() end)
 end
 
@@ -955,30 +1056,97 @@ end
 
 -- ---------- one good thing (E_AM_Good) ----------
 
+-- the whole story in the reader (Bookerly, the clock and time left), with
+-- "‹ The Morning Edition" at the top to come back to this step
+local function esc(t)
+    return (tostring(t or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
 function Morning:readStory(g)
-    local TextViewer = require("ui/widget/textviewer")
-    local body = (g.body_text or g.summary or ""):gsub("\r", "")
-    local credit = "\n\n— " .. (g.source or "") .. (g.url and ("\n" .. g.url) or "")
-    UIManager:show(TextViewer:new{ title = g.headline, text = body .. credit, justified = false })
+    local DataStorage = require("datastorage")
+    local lfs = require("libs/libkoreader-lfs")
+    local dir = DataStorage:getSettingsDir() .. "/lifeops/edition"
+    if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
+    local file = dir .. "/" .. (self.bundle.date or "today") .. "-good-thing.html"
+    local body = g.body_html
+    if type(body) ~= "string" or body == "" then
+        local paras = {}
+        for para in ((g.body_text or g.summary or ""):gsub("\r", "") .. "\n\n"):gmatch("(.-)\n%s*\n") do
+            if para:match("%S") then paras[#paras + 1] = "<p>" .. esc(para) .. "</p>" end
+        end
+        body = table.concat(paras, "\n")
+    end
+    local words = 0
+    for _ in (g.body_text or ""):gmatch("%S+") do words = words + 1 end
+    local mins = math.max(1, math.floor(words / 220 + 0.5))
+    local html = table.concat({
+        '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"/>',
+        "<title>One good thing · ", esc(g.headline), "</title>",
+        "<style>",
+        ".kick{font-size:0.65em;letter-spacing:0.12em;text-transform:uppercase;font-weight:bold;margin:0 0 0.4em 0}",
+        "h1{font-size:1.6em;line-height:1.15;margin:0 0 0.3em 0;text-align:left;page-break-before:auto !important;page-break-after:avoid !important}",
+        "h1,h2,h3,p,blockquote{page-break-before:auto !important}",
+        ".stand{font-style:italic;margin:0 0 0.6em 0}",
+        ".meta{font-size:0.7em;border-top:1px solid #999;border-bottom:1px solid #999;padding:0.3em 0;margin:0 0 1.2em 0}",
+        "img{max-width:100%}",
+        ".credit{font-size:0.7em;margin-top:2em;border-top:1px solid #999;padding-top:0.4em}",
+        "</style></head><body>",
+        '<p class="kick">One good thing</p>',
+        "<h1>", esc(g.headline), "</h1>",
+        (g.summary and g.summary ~= "") and ('<p class="stand">' .. esc(g.summary) .. "</p>") or "",
+        '<p class="meta">', esc(g.source or ""), " · ", mins, " min read</p>",
+        body,
+        g.url and ('<p class="credit">Read the original: ' .. esc(g.url) .. "</p>") or "",
+        "</body></html>",
+    })
+    local f = io.open(file, "w")
+    if not f then return end
+    f:write(html)
+    f:close()
+    -- closing the story comes back to this step of the morning
+    Store.write("edition-return", { part = "morning", page = self.page, file = file })
+    if self.editing then self:stopEdit() end
+    self:leavePage()
+    Today.save(self.s)
+    self:close()
+    for _, wgt in ipairs(UIManager._window_stack or {}) do
+        if wgt.widget and wgt.widget.name == "lifeops_home" then wgt.widget:close() end
+    end
+    local ReaderUI = require("apps/reader/readerui")
+    local rui = ReaderUI.instance
+    if rui and rui.document then rui:switchDocument(file) else ReaderUI:showReader(file) end
 end
 
 function Morning:drawGoodThing()
     local x, w = px(24), self.W - px(48)
-    local wonder = self.bundle.wonder
-    if type(wonder) == "table" then wonder = wonder.text or wonder.body end
-    local has_wonder = type(wonder) == "string" and wonder ~= ""
-    local y = self:stepHeader(x, px(22), w, has_wonder and "Wonder + one good thing" or nil)
+    -- "Something wondrous": On this day and a surprising fact (or one plain text), never cut off
+    local items = {}
+    local wv = self.bundle.wonder
+    local function add(label, t, credit)
+        if type(t) == "table" then credit = t.source or t.credit or credit; label = t.year and (label .. " · " .. tostring(t.year)) or label; t = t.text or t.body end
+        if type(t) == "string" and t ~= "" then items[#items + 1] = { label = label, text = t, credit = credit } end
+    end
+    if type(wv) == "table" and (wv.on_this_day or wv.fact) then
+        add("On this day", wv.on_this_day)
+        add("A surprising fact", wv.fact)
+    elseif type(wv) == "table" then
+        add("Something wondrous", wv)
+    else
+        add("Something wondrous", wv, self.bundle.wonder_credit)
+    end
+    local y = self:stepHeader(x, px(22), w, #items > 0 and "Wonder + one good thing" or nil)
     local g = self.bundle.good_thing or {}
-    if has_wonder then
-        self:kicker("Something wondrous", x, y)
+    for _, it in ipairs(items) do
+        self:kicker(it.label, x, y)
         y = y + px(18)
-        y = y + self:para(wonder, self.F.body, x, y, w, nil, 4) + px(6)
-        local credit = self.bundle.wonder_credit
-        if type(credit) == "string" and credit ~= "" then
-            self:text("— " .. credit, self.F.small, x, y, self:grey(), w)
+        y = y + self:para(it.text, self.F.body, x, y, w, nil, 9) + px(4)
+        if type(it.credit) == "string" and it.credit ~= "" then
+            self:text("— " .. it.credit, self.F.small, x, y, self:grey(), w)
             y = y + px(18)
         end
-        y = y + px(4)
+        y = y + px(8)
+    end
+    if #items > 0 then
         self:rule(x, y, w)
         y = y + px(16)
     end
@@ -1106,11 +1274,17 @@ function Morning:lineList(kind, x, y, w, last)
             end
         end
     end
+    -- every line the same height (taller only when the words need it), numbers level with the first line
+    local base = px(46)
+    local lh = math.floor(self:lineHeight(self.F.body) * 1.15)
+    local inner = w - px(26) - px(28)
     for i = 1, count do
-        local h = (i == 1) and px(50) or px(38)
-        self:text(tostring(i), self.F.num, x, y + math.floor((h - self:lineHeight(self.F.num)) / 2), self:fg())
+        local t = type(lines[i]) == "string" and lines[i] or ""
+        local n = math.min(3, math.max(1, math.ceil(self:width(t, self.F.body) / math.max(1, inner))))
+        local h = math.max(base, px(20) + n * lh)
+        self:text(tostring(i), self.F.num, x, y + math.floor((base - self:lineHeight(self.F.num)) / 2), self:fg())
         self:field(kind .. i, x + px(26), y, w - px(26), h, lines[i], nil, commits[i])
-        y = y + h + px(12)
+        y = y + h + px(10)
     end
     y = y + px(4)
     self:button("+ Add another", x, y, px(140), px(36), nil, function()
@@ -1171,15 +1345,132 @@ end
 
 -- ---------- reading: straight into the book with the timer (T_AM_Read) ----------
 
-function Morning:startReading()
+-- ---------- which book (T_AM_Read): her current reads, or any book ----------
+
+function Morning:drawReadPick()
+    local x, w = px(24), self.W - px(48)
+    local y = self:stepHeader(x, px(22), w, "Reading")
+    local tf = Canvas.face("CormorantGaramond-Medium.ttf", 34)
+    self:text("What are you reading?", tf, x, y)
+    y = y + self:lineHeight(tf) + px(4)
+    self:text(self.s.plan.read .. " minutes, then your morning is done.", self.F.small, x, y, self:grey())
+    y = y + px(34)
+    local books = Lock.currentBooks()
+    local Library = require("lifeops/library")
+    local RenderImage = require("ui/renderimage")
+    local n = math.min(3, #books)
+    if n == 0 then
+        self:text("Nothing on the go yet. Pick any book below.", self.F.ital, x, y, self:grey())
+        y = y + px(40)
+    else
+        local gap = px(18)
+        local cw = math.floor((w - gap * 2) / 3)
+        local ch = math.floor(cw * 1.5)
+        for i = 1, n do
+            local b = books[i]
+            local cx = x + (i - 1) * (cw + gap)
+            local img = Library.cover(b.file)
+            if img then
+                local sc = math.min(cw / img:getWidth(), ch / img:getHeight())
+                local sw, sh = math.max(1, math.floor(img:getWidth() * sc)), math.max(1, math.floor(img:getHeight() * sc))
+                local scaled = RenderImage:scaleBlitBuffer(img, sw, sh, true)
+                if G_reader_settings:isTrue("night_mode") then scaled:invertRect(0, 0, sw, sh) end
+                self.bb:blitFrom(scaled, cx, y + ch - sh, 0, 0, sw, sh)
+                self.bb:paintBorder(cx, y + ch - sh, sw, sh, math.max(1, px(0.5)), self:fg())
+                scaled:free()
+            else
+                self.bb:paintRect(cx, y, cw, ch, Canvas.TRACK)
+            end
+            local ty = y + ch + px(10)
+            self:para(b.title or "", self.F.serif, cx, ty, cw, self:fg(), 2)
+            ty = ty + px(46)
+            local pct = b.pct and (math.floor(b.pct * 100 + 0.5) .. "%") or ""
+            self:text(((b.author or "") ~= "" and (b.author .. "  ") or "") .. pct, self.F.small, cx, ty, self:grey(), cw)
+            local file = b.file
+            self:hit(cx, y, cw, ch + px(80), function() self:startReading(file) end)
+        end
+        y = y + ch + px(110)
+    end
+    self:rule(x, y, w, Canvas.TRACK)
+    y = y + px(14)
+    self:text("Choose another book", self.F.body, x, y, self:fg())
+    self:textRight("›", self.F.body, x + w, y, self:grey())
+    self:hit(x, y - px(10), w, px(44), function() self.list_page = 1; self:go("readlist") end)
+    self:footer(n > 0 and ("Read " .. (books[1].title or "my book")) or "Skip reading", function()
+        if n > 0 then self:startReading(books[1].file) else self:finishWithoutReading() end
+    end, n > 0 and "Skip reading today" or nil, function() self:finishWithoutReading() end)
+end
+
+function Morning:drawReadList()
+    local x, w = px(24), self.W - px(48)
+    local y = self:stepHeader(x, px(22), w, "Reading")
+    local tf = Canvas.face("CormorantGaramond-Medium.ttf", 30)
+    self:text("Choose a book", tf, x, y)
+    y = y + self:lineHeight(tf) + px(10)
+    local all = require("lifeops/library").load() or {}
+    local rank = { reading = 1, new = 2, abandoned = 3, complete = 4 }
+    local list = {}
+    for _, b in ipairs(all) do if b.file then table.insert(list, b) end end
+    table.sort(list, function(a, b)
+        local ra, rb = rank[a.status] or 2, rank[b.status] or 2
+        if ra ~= rb then return ra < rb end
+        return (a.title or "") < (b.title or "")
+    end)
+    local per = 10
+    local pages = math.max(1, math.ceil(#list / per))
+    self.list_page = math.max(1, math.min(self.list_page or 1, pages))
+    local rh = px(52)
+    for i = (self.list_page - 1) * per + 1, math.min(#list, self.list_page * per) do
+        local b = list[i]
+        self:text(b.title or "", self.F.serif, x, y + px(4), self:fg(), w - px(90))
+        local tag = b.status == "reading" and (b.pct and (math.floor(b.pct * 100 + 0.5) .. "%") or "reading")
+            or (b.status == "complete" and "read" or "")
+        self:text(b.author or "", self.F.small, x, y + px(28), self:grey(), w - px(90))
+        self:textRight(tag, self.F.small, x + w, y + px(10), self:grey())
+        self:rule(x, y + rh - px(1), w, Canvas.TRACK)
+        local file = b.file
+        self:hit(x, y, w, rh, function() self:startReading(file) end)
+        y = y + rh
+    end
+    local py = self.H - px(150)
+    if pages > 1 then
+        local label = "Page " .. self.list_page .. " of " .. pages
+        self:textCenter(label, self.F.small, x, w, py, self:grey())
+        if self.list_page > 1 then
+            self:text("‹ Back", self.F.body, x, py - px(4), self:fg())
+            self:hit(x, py - px(20), px(140), px(50), function() self.list_page = self.list_page - 1; self:refresh() end)
+        end
+        if self.list_page < pages then
+            self:textRight("More ›", self.F.body, x + w, py - px(4), self:fg())
+            self:hit(x + w - px(140), py - px(20), px(140), px(50), function() self.list_page = self.list_page + 1; self:refresh() end)
+        end
+    end
+    self:footer("Back to my current books", function() self:go("readpick") end)
+end
+
+-- no reading today: the morning ends here
+function Morning:finishWithoutReading()
     if self.editing then self:stopEdit() end
+    self.s.steps.reading = "skipped"
+    self.s.closed = true
+    self.s.page = "front"
+    Today.save(self.s)
+    Today.finish(self.s)
+    self.page = "front"
+    self:refresh(true)
+end
+
+function Morning:startReading(file)
+    if self.editing then self:stopEdit() end
+    -- which book? ask first
+    if not file then return self:go("readpick") end
     local mins = self.s.plan.read
     self.s.started = true
     self.s.closed = true
     self.s.page = "front"
     self.s.last_at = os.time()
     Today.save(self.s)
-    local b = Lock.currentBooks()[1]
+    local b = { file = file }
     self:close()
     local ReaderUI = require("apps/reader/readerui")
     local rui = ReaderUI.instance
@@ -1212,6 +1503,8 @@ function Morning:draw()
     if p == "gratitude" then return self:drawGratitude() end
     if p == "affirmations" then return self:drawAffirmations() end
     if p == "habits" then return self:drawHabitsPage() end
+    if p == "readpick" then return self:drawReadPick() end
+    if p == "readlist" then return self:drawReadList() end
     return self:drawFront()
 end
 

@@ -79,7 +79,10 @@ function Chrome:paintTo(bb, x, y)
         local f = self.ui.document and F.get(self.ui.document.file)
         title = (f and f.title) or F.clean(title)
     end
-    if is_story then title = "‹ The Daily Edition" end
+    if is_story then
+        local back = require("lifeops/store").read("edition-return", {})
+        title = (back.part == "morning" and "‹ The Morning Edition") or (back.part == "night" and "‹ The Night Edition") or "‹ The Daily Edition"
+    end
     local left = self:text(title, math.max(0, inner - rw - Screen:scaleBySize(16)))
     left:paintTo(bb, x + pad, top_y)
     right:paintTo(bb, x + W - pad - rw, top_y)

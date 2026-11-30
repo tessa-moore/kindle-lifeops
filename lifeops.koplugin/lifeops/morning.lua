@@ -233,6 +233,24 @@ local CAPTION = {
     counter = "Counter · tap + or −", yesno = "Yes / no", text = "Short text · keyboard opens",
 }
 
+-- every tap is saved at once, so an answer survives sleep or leaving the page
+function Morning:pendChanged()
+    Today.save(self.s)
+    self:refresh()
+end
+
+-- anything ticked but not yet sent goes to Life Ops (page closing, or found on the next open)
+function Morning:commitPending()
+    if not (self.s and self.s.pending and next(self.s.pending)) then return end
+    local due = Today.checkins(self.bundle or {}, self.s)
+    self:commitCheckins(due)
+end
+
+function Morning:onCloseWidget()
+    pcall(self.commitPending, self)
+    if Canvas.onCloseWidget then return Canvas.onCloseWidget(self) end
+end
+
 function Morning:commitCheckins(list)
     for _, c in ipairs(list or {}) do
         local v = self.s.pending[c.id]
@@ -298,8 +316,8 @@ function Morning:checkin(c, x, y, w, caption)
         local lh = self:lineHeight(qf)
         self:para(c.question or "", qf, x, y + math.floor((bw - lh) / 2), w - 3 * bw - px(60))
         local right = x + w
-        self:button("+", right - bw, y, bw, bw, nil, function() pend[c.id] = clockAdd(v, 15); self:refresh() end, self.F.numbig)
-        self:button("−", right - 3 * bw - px(50), y, bw, bw, nil, function() pend[c.id] = clockAdd(v, -15); self:refresh() end, self.F.numbig)
+        self:button("+", right - bw, y, bw, bw, nil, function() pend[c.id] = clockAdd(v, 15); self:pendChanged() end, self.F.numbig)
+        self:button("−", right - 3 * bw - px(50), y, bw, bw, nil, function() pend[c.id] = clockAdd(v, -15); self:pendChanged() end, self.F.numbig)
         local mid = right - 2 * bw - px(45)
         self:textCenter(clockLabel(v), self.F.num, mid - px(10), bw + px(60), y + px(12))
         if not pend[c.id] then
@@ -312,16 +330,16 @@ function Morning:checkin(c, x, y, w, caption)
         local bw = px(50)
         local step = tonumber(c.step) or 1
         local lo, hi = tonumber(c.min) or 0, tonumber(c.max)
-        local v = pend[c.id] or c.from or c.default or lo
+        local v = pend[c.id] or tonumber(c.value) or c.from or c.default or lo
         local lh = self:lineHeight(qf)
         self:para(c.question or "", qf, x, y + math.floor((bw - lh) / 2), w - 3 * bw - px(20))
         local right = x + w
         self:button("+", right - bw, y, bw, bw, nil, function()
             local nv = v + step
             if hi then nv = math.min(hi, nv) end
-            pend[c.id] = nv; self:refresh()
+            pend[c.id] = nv; self:pendChanged()
         end, self.F.numbig)
-        self:button("−", right - 3 * bw - px(10), y, bw, bw, nil, function() pend[c.id] = math.max(lo, v - step); self:refresh() end, self.F.numbig)
+        self:button("−", right - 3 * bw - px(10), y, bw, bw, nil, function() pend[c.id] = math.max(lo, v - step); self:pendChanged() end, self.F.numbig)
         local mid = right - 2 * bw - px(5)
         local shown = (math.floor(v) == v) and tostring(math.floor(v)) or tostring(v)
         self:textCenter(shown, self.F.numbig, mid - px(10), bw + px(20), y + px(2))
@@ -351,34 +369,55 @@ function Morning:checkin(c, x, y, w, caption)
     -- long labels ("Heavy screen use late") get fewer per row instead of being cut off
     local widest = 0
     for _, o in ipairs(opts) do widest = math.max(widest, self:width("✓ " .. tostring(o), self.F.btn) + px(20)) end
+    if type(c.groups) == "table" then for _, gp in ipairs(c.groups) do for _, o in ipairs(type(gp) == "table" and gp.options or {}) do
+        widest = math.max(widest, self:width("✓ " .. tostring(o), self.F.btn) + px(20)) end end end
     while per > 2 and widest > bw do
         per = per - 1
         bw = math.floor((w - (per - 1) * gap) / per)
     end
-    for i, o in ipairs(opts) do
-        local r, col = math.floor((i - 1) / per), (i - 1) % per
-        local bx, by = x + col * (bw + gap), y + r * (bh + gap)
-        if t == "multi" then
-            local sel = type(pend[c.id]) == "table" and pend[c.id] or {}
-            local on = false
-            for _, v in ipairs(sel) do if v == o then on = true end end
-            self:button((on and "✓ " or "") .. o, bx, by, bw, bh, on, function()
-                local cur = type(pend[c.id]) == "table" and pend[c.id] or {}
-                local out, found = {}, false
-                for _, v in ipairs(cur) do if v == o then found = true else table.insert(out, v) end end
-                if not found then table.insert(out, o) end
-                pend[c.id] = out
-                self:refresh()
-            end)
-        else
-            self:button(tostring(o), bx, by, bw, bh, pend[c.id] == o, function()
-                pend[c.id] = (pend[c.id] == o) and nil or o
-                self:refresh()
-            end)
+    -- pick-several: what's already ticked on the phone shows ticked; grouped lists get their headings
+    local preticked = {}
+    if type(c.selected) == "table" then for _, v in ipairs(c.selected) do preticked[#preticked + 1] = tostring(v) end end
+    local sections = {}
+    if t == "multi" and type(c.groups) == "table" and #c.groups > 0 then
+        for _, gp in ipairs(c.groups) do
+            if type(gp) == "table" and type(gp.options) == "table" and #gp.options > 0 then
+                sections[#sections + 1] = { label = gp.label, options = gp.options }
+            end
         end
     end
-    local rows = math.ceil(#opts / per)
-    y = y + rows * bh + (rows - 1) * gap
+    if #sections == 0 then sections = { { options = opts } } end
+    for si, sec in ipairs(sections) do
+        if sec.label then
+            self:kicker(sec.label, x, y + px(2))
+            y = y + px(20)
+        end
+        for i, o in ipairs(sec.options) do
+            local r, col = math.floor((i - 1) / per), (i - 1) % per
+            local bx, by = x + col * (bw + gap), y + r * (bh + gap)
+            if t == "multi" then
+                local sel = type(pend[c.id]) == "table" and pend[c.id] or preticked
+                local on = false
+                for _, v in ipairs(sel) do if v == o then on = true end end
+                self:button((on and "✓ " or "") .. o, bx, by, bw, bh, on, function()
+                    local cur = type(pend[c.id]) == "table" and pend[c.id] or { unpack(preticked) }
+                    local out, found = {}, false
+                    for _, v in ipairs(cur) do if v == o then found = true else table.insert(out, v) end end
+                    if not found then table.insert(out, o) end
+                    pend[c.id] = out
+                    self:pendChanged()
+                end)
+            else
+                self:button(tostring(o), bx, by, bw, bh, pend[c.id] == o, function()
+                    pend[c.id] = (pend[c.id] == o) and nil or o
+                    self:pendChanged()
+                end)
+            end
+        end
+        local rows = math.ceil(#sec.options / per)
+        y = y + rows * bh + (rows - 1) * gap
+        if si < #sections then y = y + px(12) end
+    end
     if caption then self:text(CAPTION[t] or "", self.F.small, x, y + px(8), self:grey()); y = y + px(24) end
     return y - y0
 end
@@ -393,6 +432,10 @@ function Morning:checkinPages(due)
         local per = nopts <= 5 and 5 or 3
         local est = (ct == "counter" or ct == "time") and px(86) or (ct == "text" and px(106)
             or (px(70) + math.ceil(nopts / per) * px(48) - px(8)))
+        if type(c.groups) == "table" and #c.groups > 0 then
+            -- each heading, plus a part-filled row per group
+            est = est + #c.groups * (px(32) + px(24))
+        end
         if used + est > room and #cur > 0 then table.insert(pages, cur); cur, used = {}, 0 end
         table.insert(cur, c)
         used = used + est + px(30)

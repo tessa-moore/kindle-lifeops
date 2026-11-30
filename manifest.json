@@ -1,6 +1,6 @@
 {
- "version": 30,
- "notes": "Check-in answers now carry the question and the exact options picked, so Life Ops can file them into the same check-in as your phone.",
+ "version": 31,
+ "notes": "Check-in answers save on every tap and always reach Life Ops; grouped questions with headings; what's ticked on your phone shows ticked.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

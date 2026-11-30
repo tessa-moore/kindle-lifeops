@@ -147,6 +147,7 @@ function Today.answer(s, c, value)
         group = c.group,
         part = s.kind == "night" and "night" or (s.kind == "day" and "daytime" or "morning"),
         date = s.date,
+        from = c.value, -- counters: the starting total
     })
     s.answered[c.id] = true
 end
@@ -154,8 +155,15 @@ end
 function Today.dismiss(s, list)
     for _, c in ipairs(list) do
         if not s.answered[c.id] then
-            Today.queue("checkin_dismissed", { checkin_id = c.id })
-            s.answered[c.id] = true
+            -- something already ticked is an answer, not a skip
+            local v = s.pending and s.pending[c.id]
+            if v ~= nil then
+                Today.answer(s, c, v)
+                s.pending[c.id] = nil
+            else
+                Today.queue("checkin_dismissed", { checkin_id = c.id, part = s.kind == "night" and "night" or (s.kind == "day" and "daytime" or "morning"), date = s.date })
+                s.answered[c.id] = true
+            end
         end
     end
 end

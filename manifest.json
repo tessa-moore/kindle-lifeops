@@ -1,6 +1,6 @@
 {
- "version": 23,
- "notes": "Overnight hardening: a morning finished after midnight is logged to its own day; Readest no longer double-syncs on wake",
+ "version": 24,
+ "notes": "Light panel: one-tap light/dark, brightness and warmth that never change the mode. Half-moon on the home screen, tap the clock while reading.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
@@ -13,6 +13,7 @@
   "lifeops/games.lua",
   "lifeops/home.lua",
   "lifeops/library.lua",
+  "lifeops/light.lua",
   "lifeops/localstats.lua",
   "lifeops/lockscreen.lua",
   "lifeops/morning.lua",

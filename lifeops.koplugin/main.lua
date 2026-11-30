@@ -122,15 +122,20 @@ end
 -- Dark at night: turn KOReader's night mode on at 9 PM (once a night, so she can
 -- turn it off), and back off in the morning if we were the ones who turned it on.
 -- Warm light too, on Kindles that have it.
-local function setNightMode(on)
-    if G_reader_settings:isTrue("night_mode") == on then return end
-    local Screen = require("device").screen
-    Screen:toggleNightMode()
-    local rui = require("apps/reader/readerui").instance
-    if rui and rui.document and rui.document.provider == "crengine" then pcall(function() rui.document:resetCallCache() end) end
-    UIManager:ToggleNightMode(on)
-    G_reader_settings:saveSetting("night_mode", on)
-    UIManager:setDirty("all", "full")
+local Light = require("lifeops/light")
+local function setNightMode(on) return Light.setDark(on) end
+
+-- the Light panel (light/dark, brightness, warmth); redraw our own pages after a flip
+function LifeOps:showLight()
+    Light.show(function()
+        local h = LifeOps._home
+        if h and h.shown then pcall(h.refresh, h, true) end
+        local t = LifeOps._today
+        if t and t.shown then
+            if t.part == "night" and t.dark ~= nil then t.dark = not G_reader_settings:isTrue("night_mode") end
+            pcall(t.refresh, t, true)
+        end
+    end)
 end
 
 function LifeOps:applyNight()
@@ -365,6 +370,19 @@ function LifeOps:onReaderReady()
             handler = function() self.ui:onHome(); return true end,
         } })
     end
+    -- tap the clock (top right) for the Light panel: light/dark, brightness, warmth
+    if self.ui.registerTouchZones then
+        self.ui:registerTouchZones({ {
+            id = "lifeops_light",
+            ges = "tap",
+            screen_zone = { ratio_x = 0.7, ratio_y = 0, ratio_w = 0.3, ratio_h = 0.06 },
+            overrides = { "tap_forward", "tap_backward", "readermenu_tap", "readerconfigmenu_tap", "tap_top_right_corner" },
+            handler = function()
+                if not self:chromeOn() then return false end
+                self:showLight(); return true
+            end,
+        } })
+    end
     -- tap the timer pill (bottom left) for the timer panel; elsewhere taps turn pages as usual
     if self.ui.registerTouchZones then
         self.ui:registerTouchZones({ {
@@ -450,6 +468,7 @@ function LifeOps:addToMainMenu(menu_items)
             { text = _("Open my morning"), callback = function() UIManager:nextTick(function() self:showToday("morning") end) end },
             { text = _("Open the Daily Edition"), callback = function() UIManager:nextTick(function() self:showToday("daytime") end) end },
             { text = _("Open the Night Edition"), callback = function() UIManager:nextTick(function() self:showToday("night") end) end },
+            { text = _("Light, dark, brightness and warmth"), callback = function() UIManager:nextTick(function() self:showLight() end) end },
             { text = _("Reading timer"), enabled_func = function() return self.ui.document ~= nil end,
               callback = function() self:showTimerSheet() end },
             { text = _("Sync now"), callback = function() self:sync({ manual = true }) end },

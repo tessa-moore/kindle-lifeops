@@ -156,8 +156,8 @@ end
 
 function Home:masthead(x, y, w)
     local _, h = self:text("The Reading Room", self.F.mast, x, y)
-    self:hit(x, y, w - px(50), h, function() self:showMenu() end) -- tap: KOReader's menu; hold: file browser
-    self.mast_rect = { x = x, y = y, w = w - px(50), h = h }
+    self:hit(x, y, w - px(100), h, function() self:showMenu() end) -- tap: KOReader's menu; hold: file browser
+    self.mast_rect = { x = x, y = y, w = w - px(100), h = h }
     -- search circle
     local d = px(38)
     local cx, cy = x + w - d, y + math.floor((h - d) / 2)
@@ -170,6 +170,17 @@ function Home:masthead(x, y, w)
         self.bb:paintRect(mx + r - px(1) + k, my + r - px(1) + k, t, t, BLACK)
     end
     self:hit(cx, cy, d, d, function() self:search() end)
+    -- light circle: a half-filled moon, opens light/dark, brightness and warmth
+    local lx = cx - d - px(10)
+    self.bb:paintBorder(lx, cy, d, d, math.max(1, px(0.5)), MID, math.floor(d / 2))
+    local lr = px(9)
+    local ox, oy = math.floor(lx + d / 2), math.floor(cy + d / 2)
+    self.bb:paintCircle(ox, oy, lr, BLACK, math.max(2, px(1.2)))
+    for dy = -lr, lr do -- fill the right half
+        local half = math.floor(math.sqrt(lr * lr - dy * dy))
+        if half > 0 then self.bb:paintRect(ox, oy + dy, half, 1, BLACK) end
+    end
+    self:hit(lx, cy, d, d, function() require("lifeops/light").show(function() self:refresh(true) end) end)
     y = y + h + px(8)
     self.bb:paintRect(x, y, w, math.max(1, px(0.5)), BLACK)
     self.bb:paintRect(x, y + px(2), w, math.max(1, px(0.5)), BLACK)

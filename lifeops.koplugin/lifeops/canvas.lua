@@ -543,7 +543,7 @@ function Canvas:onTap(_, ges)
     end
     for i = #self.hits, 1, -1 do
         local h = self.hits[i]
-        if h.fn and inside(h, ges.pos) then h.fn(); return true end
+        if h.fn and inside(h, ges.pos) then h.fn(ges.pos.x, ges.pos.y); return true end
     end
     return true
 end

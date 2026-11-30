@@ -58,25 +58,32 @@ function LocalStats.streak(per_day, now)
     return n
 end
 
--- minutes and pages for today and this week (Monday start), plus pace per book
+-- minutes and pages for today, this week (Monday start) and this month, plus pace per book
 function LocalStats.summary(now)
     now = now or os.time()
-    local out = { min_today = 0, min_week = 0, pages_today = 0, pages_week = 0, pace = {} }
+    local out = { min_today = 0, min_week = 0, min_month = 0, pages_today = 0, pages_week = 0, pages_month = 0, pace = {} }
     if lfs.attributes(DB, "mode") ~= "file" then return out end
     local t = os.date("*t", now)
     local today0 = os.time({ year = t.year, month = t.month, day = t.day, hour = 0 })
     local week0 = today0 - ((t.wday + 5) % 7) * 86400
+    local month0 = os.time({ year = t.year, month = t.month, day = 1, hour = 0 })
     pcall(function()
         local conn = SQ3.open(DB)
         local stmt = conn:prepare("SELECT id_book, page, start_time, duration FROM page_stat_data WHERE start_time >= ?;")
-        stmt:reset():bind(week0)
-        local seen_t, seen_w = {}, {}
+        stmt:reset():bind(math.min(week0, month0))
+        local seen_t, seen_w, seen_m = {}, {}, {}
         local row = stmt:step()
         while row do
             local id, page, st, dur = tonumber(row[1]), tonumber(row[2]), tonumber(row[3]), tonumber(row[4]) or 0
             local key = id .. ":" .. page
-            out.min_week = out.min_week + dur
-            if not seen_w[key] then seen_w[key] = true; out.pages_week = out.pages_week + 1 end
+            if st >= month0 then
+                out.min_month = out.min_month + dur
+                if not seen_m[key] then seen_m[key] = true; out.pages_month = out.pages_month + 1 end
+            end
+            if st >= week0 then
+                out.min_week = out.min_week + dur
+                if not seen_w[key] then seen_w[key] = true; out.pages_week = out.pages_week + 1 end
+            end
             if st >= today0 then
                 out.min_today = out.min_today + dur
                 if not seen_t[key] then seen_t[key] = true; out.pages_today = out.pages_today + 1 end
@@ -95,6 +102,7 @@ function LocalStats.summary(now)
     end)
     out.min_today = math.floor(out.min_today / 60 + 0.5)
     out.min_week = math.floor(out.min_week / 60 + 0.5)
+    out.min_month = math.floor(out.min_month / 60 + 0.5)
     return out
 end
 

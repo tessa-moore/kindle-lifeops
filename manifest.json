@@ -1,6 +1,6 @@
 {
- "version": 27,
- "notes": "Tidy book titles, Fix this book (title, author, cover), real covers for books finished elsewhere, light button on the morning and night pages, puzzle results for Life Ops.",
+ "version": 28,
+ "notes": "Home stats: today, this week (middle) and this month for minutes and pages.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

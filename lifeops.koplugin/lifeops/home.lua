@@ -230,32 +230,53 @@ end
 
 function Home:statCards(x, y, w, summary, stats)
     local gap = px(10)
-    local cw = math.floor((w - 2 * gap) / 3)
+    -- the two three-number cards get more room than the streak card
+    local small = math.floor((w - 2 * gap) * 0.26)
+    local big = math.floor((w - 2 * gap - small) / 2)
+    local widths = { big, big, small }
     local ch = px(58)
     local streak = LocalStats.streak(LocalStats.perDay(400))
     local goal = stats.goal
     local cards = {
-        { "Minutes read", summary.min_today, "today", summary.min_week, "this week" },
-        { "Pages read", summary.pages_today, "today", summary.pages_week, "this week" },
-        { "Streak & goal", streak, "days",
-            goal and (goal.target and (goal.finished .. "/" .. goal.target) or tostring(goal.finished)) or "–", "books" },
+        { "Minutes read", { summary.min_today, "today" }, { summary.min_week, "this week" }, { summary.min_month or 0, "this month" } },
+        { "Pages read", { summary.pages_today, "today" }, { summary.pages_week, "this week" }, { summary.pages_month or 0, "this month" } },
+        { "Streak & goal", { streak, "days" },
+            { goal and (goal.target and (goal.finished .. "/" .. goal.target) or tostring(goal.finished)) or "–", "books" } },
     }
+    local cx = x
     for i, c in ipairs(cards) do
-        local cx = x + (i - 1) * (cw + gap)
+        local cw = widths[i]
+        if i == 3 then cw = x + w - cx end
         local top = y + px(7)
         self.bb:paintBorder(cx, top, cw, ch - px(7), math.max(1, px(0.5)), BLACK, px(10))
         -- legend sitting on the border
         local lw = self:width(c[1], self.F.legend)
         self.bb:paintRect(cx + px(12), top - px(2), lw + px(12), px(5), WHITE)
         self:text(c[1], self.F.legend, cx + px(18), y - px(1))
-        -- left and right numbers
+        -- numbers: left, (middle,) right, with thin dividers between
         local inner_y = top + px(10)
-        self:text(tostring(c[2]), self.F.num, cx + px(12), inner_y)
-        self:text(c[3], self.F.small, cx + px(12), inner_y + px(19), GREY)
-        local rn, rl = tostring(c[4]), c[5]
-        self:text(rn, self.F.num, cx + cw - px(12) - self:width(rn, self.F.num), inner_y)
-        self:text(rl, self.F.small, cx + cw - px(12) - self:width(rl, self.F.small), inner_y + px(19), GREY)
-        self.bb:paintRect(cx + math.floor(cw / 2), inner_y + px(2), math.max(1, px(0.5)), px(30), LIGHT)
+        local cols = #c - 1
+        local pad = px(cols == 3 and 9 or 12)
+        local inner = cw - 2 * pad
+        for k = 1, cols do
+            local n, l = tostring(c[k + 1][1]), c[k + 1][2]
+            local nw, lwid = self:width(n, self.F.num), self:width(l, self.F.small)
+            local nx, lx
+            if k == 1 then nx, lx = cx + pad, cx + pad
+            elseif k == cols then nx, lx = cx + cw - pad - nw, cx + cw - pad - lwid
+            else
+                local mid = cx + pad + math.floor(inner / 2)
+                nx, lx = mid - math.floor(nw / 2), mid - math.floor(lwid / 2)
+            end
+            self:text(n, self.F.num, nx, inner_y)
+            self:text(l, self.F.small, lx, inner_y + px(19), GREY)
+        end
+        for k = 1, cols - 1 do
+            local dx = cx + pad + math.floor(inner * k / cols)
+            if cols == 2 then dx = cx + math.floor(cw / 2) end
+            self.bb:paintRect(dx, inner_y + px(2), math.max(1, px(0.5)), px(30), LIGHT)
+        end
+        cx = cx + cw + gap
     end
     self:hit(x, y, w, ch, function() self:showShelf({ name = "stats" }) end)
     return y + ch

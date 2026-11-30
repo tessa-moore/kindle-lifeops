@@ -472,7 +472,7 @@ function Shelf:drawFinished()
     y = self:bigTitle("Your reading", "Finished books", x, y, w)
     -- finished on the Kindle (newest first), then her Fable list for the rest
     local list, have = {}, {}
-    local Fable = require("lifeops/fable")
+    local Fable = require("lifeops/finished")
     for _, b in ipairs(self.books or {}) do
         if b.status == "complete" then
             table.insert(list, b); have[Fable.key(b.title)] = true

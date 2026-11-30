@@ -133,7 +133,7 @@ function Library.load()
         end
         -- finished elsewhere (her Fable "Finished" list): counts as read here too
         if b.status == "new" then
-            local ok, Fable = pcall(require, "lifeops/fable")
+            local ok, Fable = pcall(require, "lifeops/finished")
             if ok and Fable.match(b.title, b.authors) then b.status = "complete"; b.fable = true end
         end
         table.insert(books, b)

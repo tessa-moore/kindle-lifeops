@@ -54,6 +54,7 @@ local LifeOps = WidgetContainer:extend{
 pcall(function() Core.setParts((Store.read("kindle-settings", {}) or {}).parts) end)
 
 function LifeOps:init()
+    pcall(function() require("lifeops/migrate").run() end)
     self.ui.menu:registerToMainMenu(self)
     self:patchScreensaver()
     pcall(self.patchFileManagerHome, self)
@@ -791,7 +792,7 @@ function LifeOps:doSync(opts)
     if not (m and m.shown) then UIManager:nextTick(function() self:showTodayIfDue() end) end
 
     -- the spell-check word list, if it isn't here yet
-    if pcall(Updater.ensureData) then require("lifeops/spell").reset() end
+    if pcall(Updater.ensureData) then require("lifeops/spelling").reset() end
 
     -- 5. a newer version of this plugin? install it and restart
     if self:checkUpdate(opts.manual) then return end

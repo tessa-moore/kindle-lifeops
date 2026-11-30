@@ -357,7 +357,7 @@ end
 
 -- the typed text, wrapped by hand so misspelled words can be underlined and tapped
 function Canvas:fieldText(id, text, f, x, y, w, max_lines, editing, on_commit)
-    local Spell = require("lifeops/spell")
+    local Spell = require("lifeops/spelling")
     local bad = {}
     for _, m in ipairs(Spell.check(text)) do bad[m.s] = m end
     local lh = math.floor(self:lineHeight(f) * 1.15)
@@ -401,7 +401,7 @@ end
 
 -- tap an underlined word: pick a fix, keep it, or add it to the dictionary
 function Canvas:fixWord(text, m, on_commit)
-    local Spell = require("lifeops/spell")
+    local Spell = require("lifeops/spelling")
     local ButtonDialog = require("ui/widget/buttondialog")
     local dlg
     local function replace(w)

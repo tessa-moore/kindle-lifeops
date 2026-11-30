@@ -344,6 +344,7 @@ function Canvas:field(id, x, y, w, h, value, placeholder, on_commit, opts)
     local bf = opts.underline and self.F.btn or self.F.body
     self.fields = self.fields or {}
     self.fields[id] = { x = x, y = y, w = w, h = h }
+    if opts.nospell then self.nospell = self.nospell or {}; self.nospell[id] = true end
     -- tapping the box starts typing; tapping an underlined word (added after, so it wins) offers fixes
     if not editing then
         self:hit(x, y, w, h, function() self:startEdit(id, value, on_commit, opts) end)
@@ -359,7 +360,9 @@ end
 function Canvas:fieldText(id, text, f, x, y, w, max_lines, editing, on_commit)
     local Spell = require("lifeops/spelling")
     local bad = {}
-    for _, m in ipairs(Spell.check(text)) do bad[m.s] = m end
+    if not (self.nospell and self.nospell[id]) then
+        for _, m in ipairs(Spell.check(text)) do bad[m.s] = m end
+    end
     local lh = math.floor(self:lineHeight(f) * 1.15)
     local space = self:width(" ", f)
     local cx, line = x, 1
@@ -482,6 +485,25 @@ end
 
 -- ---------- page life ----------
 
+-- the Light panel over this page; redraw after a light/dark flip
+function Canvas:openLight()
+    if self.editing then self:stopEdit() end
+    require("lifeops/light").show(function()
+        if self.is_night then self.dark = not G_reader_settings:isTrue("night_mode") end
+        self:refresh(true)
+    end)
+end
+
+-- a small half-filled circle: the light button
+function Canvas:moon(cx, cy, r)
+    local t = math.max(2, px(1.2))
+    self.bb:paintCircle(cx, cy, r, self:fg(), t)
+    for dy = -r, r do
+        local half = math.floor(math.sqrt(r * r - dy * dy))
+        if half > 0 then self.bb:paintRect(cx, cy + dy, half, 1, self:fg()) end
+    end
+end
+
 function Canvas:render()
     if self.bb then self.bb:free() end
     self.bb = Blitbuffer.new(self.W, self.H, Screen.bb:getType())
@@ -496,6 +518,15 @@ function Canvas:render()
         tw:paintTo(self.bb, 40, 200)
         tw:free()
         self:hit(0, 0, self.W, self.H, function() self:close() end)
+    elseif self.light_corner then
+        -- tap the clock (top right) for light/dark, brightness and warmth, as in the reader,
+        -- unless something on this page already sits there
+        local cw, ch = math.floor(self.W * 0.34), px(56)
+        local free = true
+        for _, h in ipairs(self.hits) do
+            if h.w < self.W * 0.9 and h.y < ch and h.x + h.w > self.W - cw then free = false; break end
+        end
+        if free then self:hit(self.W - cw, 0, cw, ch, function() self:openLight() end) end
     end
 end
 

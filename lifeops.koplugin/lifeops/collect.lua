@@ -26,7 +26,7 @@ local function statBooks(conn)
         local title = tostring(res[2][i] or "")
         -- articles from the Daily Edition are opened in the reader too; they aren't books
         if md5 and md5 ~= "" and not title:find("^The Daily Edition ·") then
-            local b = { id = tonumber(res[1][i]), title = res[2][i], authors = res[3][i], md5 = md5,
+            local b = { id = tonumber(res[1][i]), title = require("lifeops/fixes").clean(res[2][i]), authors = res[3][i], md5 = md5,
                 total_pages = tonumber(res[5][i]), series = res[6][i] ~= "N/A" and res[6][i] or nil,
                 language = res[7][i] ~= "N/A" and res[7][i] or nil, last_open = tonumber(res[8][i]) }
             out[md5] = b
@@ -70,7 +70,14 @@ local function sidecars(since_local)
                 local pages = ds:readSetting("doc_pages")
                 if md5 then
                     books[md5] = {
-                        md5 = md5, title = props.title, authors = props.authors, series = props.series,
+                        md5 = md5, title = (function()
+                            local F = require("lifeops/fixes")
+                            local f = F.get(file)
+                            return (f and f.title) or F.clean(props.title)
+                        end)(), authors = (function()
+                            local f = require("lifeops/fixes").get(file)
+                            return (f and f.author) or props.authors
+                        end)(), series = props.series,
                         series_index = props.series_index, language = props.language,
                         total_pages = pages, percent = pct,
                         current_page = (pct and pages) and math.floor(pct * pages + 0.5) or nil,

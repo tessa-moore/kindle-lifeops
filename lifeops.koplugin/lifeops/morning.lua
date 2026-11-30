@@ -26,6 +26,7 @@ local TRACK = Canvas.TRACK
 
 local Morning = Canvas:extend{
     name = "lifeops_morning",
+    light_corner = true,
 }
 
 -- how long she has (T_AM_Time)
@@ -121,6 +122,19 @@ function Morning:puzzleEnded(solved, result)
     local secs = self:puzzleSecs()
     p.secs, self.play_t0 = secs, nil
     self.s.puzzle = { type = p.kind, difficulty = p.level or "", solved = solved, seconds = secs, result = result }
+    -- the full result for Life Ops' puzzle progress (times, accuracy, mistakes, hints)
+    pcall(function()
+        local r = { date = self.s.date, game = p.kind, difficulty = p.level or "", solved = solved and true or false,
+            seconds = secs, result = result, part = self.is_night and "night" or "morning" }
+        if p.kind == "sudoku" then r.mistakes = 3 - (p.mistakes or 3); r.hints = p.hints or 0 end
+        if p.kind == "five" then r.guesses = p.guesses and #p.guesses or nil end
+        if p.kind == "sprint" then
+            r.answered, r.correct = p.n or 0, p.right or 0
+            r.accuracy = (p.n and p.n > 0) and math.floor((p.right or 0) / p.n * 100 + 0.5) / 100 or nil
+            r.seconds = p.length or secs
+        end
+        Today.queue("puzzle_result", r)
+    end)
     local hist = Store.read("puzzles", { list = {} })
     hist.list = hist.list or {}
     table.insert(hist.list, 1, { date = self.s.date, kind = p.kind, result = result, solved = solved })
@@ -181,7 +195,14 @@ function Morning:stepHeader(x, y, w, label)
     self:text(close, self.F.small, x + w - cw, y, self:fg())
     self:rule(x + w - cw, y + self:lineHeight(self.F.small), cw)
     self:hit(x + w - cw - px(20), y - px(12), cw + px(40), px(36), function() self:leave() end)
-    self:textRight("≈ " .. self:minutesLeft(i) .. " min left   ·   ", self.F.small, x + w - cw, y, self:grey())
+    local left = "≈ " .. self:minutesLeft(i) .. " min left   ·   "
+    self:textRight(left, self.F.small, x + w - cw, y, self:grey())
+    -- light button, just before the time left
+    local r = px(7)
+    local mx = x + w - cw - self:width(left, self.F.small) - px(14)
+    local my = y + math.floor(self:lineHeight(self.F.small) / 2)
+    self:moon(mx, my, r)
+    self:hit(mx - px(22), y - px(12), px(44), px(36), function() self:openLight() end)
     return y + px(24)
 end
 

@@ -18,6 +18,7 @@ local Morning = require("lifeops/morning")
 local px = Canvas.px
 
 local Night = Morning:extend{
+    is_night = true,
     name = "lifeops_night",
 }
 

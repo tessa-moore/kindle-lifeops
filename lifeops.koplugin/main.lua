@@ -639,6 +639,13 @@ end
 function LifeOps:onlineChores()
     local rui = require("apps/reader/readerui").instance
     if rui and rui.document then pcall(ReadestAuto.catchUp, rui) end
+    -- covers for books finished elsewhere: a few at a time, never while a book is open
+    if not (rui and rui.document) and not LifeOps._covers_busy then
+        LifeOps._covers_busy = true
+        local ok, n = pcall(function() return require("lifeops/fixes").fetchFableCovers(5) end)
+        LifeOps._covers_busy = false
+        if ok and n and n > 0 then Api.log("covers: " .. n .. " found on Open Library") end
+    end
     if LifeOps._calibre_tried_at and os.time() - LifeOps._calibre_tried_at < 60 then return end
     LifeOps._calibre_tried_at = os.time()
     local ui = (rui and rui.document) and rui or (LifeOps._instance_fm and LifeOps._instance_fm.ui) or self.ui
@@ -673,6 +680,18 @@ function LifeOps:doSync(opts)
     local state = Store.read("state", {})
     local since = (state.last_sent or (now - 400 * 86400)) - Core.OVERLAP
     local report = {}
+
+    -- the finished-elsewhere list kept on the Kindle: hand it to Life Ops once
+    do
+        local fb = Store.read("fable", {})
+        if type(fb.list) == "table" and #fb.list > 0 and not fb.sent then
+            local books = {}
+            for _, e in ipairs(fb.list) do table.insert(books, { title = e[1], author = e[2], source = "fable" }) end
+            Today.queue("finished_elsewhere_import", { source = "fable", books = books, aliases = fb.aliases or {} })
+            fb.sent = true
+            Store.write("fable", fb)
+        end
+    end
 
     -- 1. Today entries written on the Kindle (first, so nothing else can hold them up)
     local queue = Store.queue()
@@ -761,6 +780,20 @@ function LifeOps:doSync(opts)
     -- 3. stats for home and lock screens
     local stats = Api.stats()
     if stats then Store.write("stats", stats) end
+    -- books finished elsewhere: once Life Ops keeps the list, it's the one to use
+    if stats and type(stats.finished_elsewhere) == "table" and #stats.finished_elsewhere > 0 then
+        local old = Store.read("fable", {})
+        local list = {}
+        for _, f in ipairs(stats.finished_elsewhere) do
+            if type(f) == "table" and type(f.title) == "string" then
+                table.insert(list, { f.title, type(f.author) == "string" and f.author or "", type(f.finished_on) == "string" and f.finished_on or nil })
+            end
+        end
+        if #list > 0 then
+            Store.write("fable", { list = list, aliases = type(stats.finished_elsewhere_aliases) == "table" and stats.finished_elsewhere_aliases or old.aliases or {}, from = "Life Ops", sent = true })
+            pcall(function() require("lifeops/finished").reset() end)
+        end
+    end
 
     -- 4. the Today bundle for this part of the day
     local part = Core.part(now)

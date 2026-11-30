@@ -113,6 +113,9 @@ end
 -- a book's cover (image if there is one, else a plain grey cover with the title)
 function Shelf:cover(b, x, y, w, h, align_bottom)
     local cbb = b and b.file and Library.cover(b.file)
+    if not cbb and b and b.fable and b.key then
+        cbb = Library.imageFile(require("lifeops/fixes").fableCover(b.key))
+    end
     if not cbb and b and b.md5 then
         local png = Store.DIR .. "/covers/" .. b.md5 .. ".png"
         if lfs.attributes(png, "mode") == "file" then
@@ -628,13 +631,130 @@ function Shelf:drawBook()
         rows_y = self:row("More by " .. author, rows_y, function() self:push({ name = "author", author = author }) end)
     end
     if b.status == "complete" then
-        self:row("Mark as not finished", rows_y, function() self:setStatus(b, "reading"); self:refresh() end)
+        rows_y = self:row("Mark as not finished", rows_y, function() self:setStatus(b, "reading"); self:refresh() end)
     else
-        self:row("Mark as finished", rows_y, function()
+        rows_y = self:row("Mark as finished", rows_y, function()
             self:setStatus(b, "complete")
             self:push({ name = "finish", file = b.file })
         end)
     end
+    local file = b.file
+    self:row("Fix the title, author or cover", rows_y, function() self:push({ name = "fix", file = file }) end)
+end
+
+-- ---------- fix a book's title, author or cover (kept on the Kindle only) ----------
+
+function Shelf:drawFix()
+    local Fixes = require("lifeops/fixes")
+    local r = self.route
+    local b = self:findBook(r.file)
+    local x, w = px(24), self.W - px(48)
+    local y = self:header("Book")
+    if not b then self:text("This book isn't on the Kindle any more.", self.F.ital, x, y + px(20), self:grey()); return end
+    y = self:bigTitle("Your library", "Fix this book", x, y, w, 32) + px(6)
+    local f = Fixes.get(b.file) or {}
+    local fh = px(46)
+    self:kicker("Title", x, y); y = y + px(16)
+    self:field("fix_title", x, y, w, fh, b.title or "", "Title", function(text)
+        Fixes.set(b.file, { title = (text ~= "" and text ~= Fixes.clean(b.raw_title)) and text or false })
+        self:loadBooks()
+    end, { nospell = true })
+    y = y + fh + px(14)
+    self:kicker("Author", x, y); y = y + px(16)
+    self:field("fix_author", x, y, w, fh, b.author or "", "Author", function(text)
+        Fixes.set(b.file, { author = text ~= "" and text or false })
+        self:loadBooks()
+    end, { nospell = true })
+    y = y + fh + px(20)
+    -- cover: the current one, then choices from Open Library
+    self:kicker("Cover", x, y); y = y + px(18)
+    local cw, ch = px(92), px(138)
+    self:cover(b, x, y, cw, ch)
+    local tx = x + cw + px(16)
+    local msg = r.msg or (f.cover and "Your chosen cover." or "From the book file or Calibre.")
+    self:para(msg, self.F.small, tx, y + px(4), w - cw - px(16), self:grey(), 3)
+    self:button(r.searching and "Looking…" or "Find the right cover", tx, y + ch - px(44), px(220), px(40), nil, function()
+        if r.searching then return end
+        self:findCovers(b)
+    end, self.F.btn, 10)
+    y = y + ch + px(16)
+    if r.choices and #r.choices > 0 then
+        local n = #r.choices
+        local gap = px(10)
+        local cw2 = math.floor((w - gap * 3) / 4)
+        local ch2 = math.floor(cw2 * 1.5)
+        for i, c in ipairs(r.choices) do
+            if i > 8 then break end
+            local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+            local cx, cy = x + col * (cw2 + gap), y + row * (ch2 + gap)
+            local img = require("lifeops/library").imageFile(c.path)
+            if img then
+                local sc = math.min(cw2 / img:getWidth(), ch2 / img:getHeight())
+                local sw, sh = math.max(1, math.floor(img:getWidth() * sc)), math.max(1, math.floor(img:getHeight() * sc))
+                local RenderImage = require("ui/renderimage")
+                local scaled = RenderImage:scaleBlitBuffer(img, sw, sh, true)
+                if G_reader_settings:isTrue("night_mode") then scaled:invertRect(0, 0, sw, sh) end
+                self.bb:blitFrom(scaled, cx + math.floor((cw2 - sw) / 2), cy, 0, 0, sw, sh)
+                self.bb:paintBorder(cx + math.floor((cw2 - sw) / 2), cy, sw, sh, math.max(1, px(0.5)), Canvas.BLACK)
+                scaled:free()
+            end
+            self:hit(cx, cy, cw2, ch2, function()
+                local keep = Store.DIR .. "/covers/mine-" .. tostring(b.md5 or os.time()) .. "-" .. c.id .. ".jpg"
+                os.rename(c.path, keep)
+                local old = Fixes.get(b.file)
+                if old and old.cover and old.cover ~= keep then os.remove(old.cover) end
+                Fixes.set(b.file, { cover = keep })
+                for _, o in ipairs(r.choices) do if o ~= c then os.remove(o.path) end end
+                r.choices, r.msg = nil, "Cover changed. It shows everywhere on the Kindle."
+                self:loadBooks()
+                self:refresh(true)
+            end)
+        end
+        y = y + math.ceil(math.min(n, 8) / 4) * (ch2 + gap) + px(4)
+        self:text("Tap the right one.", self.F.small, x, y, self:grey())
+        y = y + px(24)
+    end
+    if next(f) then
+        self:row("Undo my changes to this book", y, function()
+            Fixes.clear(b.file)
+            r.choices, r.msg = nil, "Back to how Calibre sent it."
+            self:loadBooks()
+            self:refresh(true)
+        end)
+    end
+end
+
+function Shelf:findCovers(b)
+    local r = self.route
+    r.searching, r.choices, r.msg = true, nil, "Connecting to Wi-Fi to look on Open Library…"
+    self:refresh()
+    local NetworkMgr = require("ui/network/manager")
+    local done = false
+    NetworkMgr:runWhenOnline(function()
+        local Lookup = require("lifeops/booklookup")
+        local ok, found = pcall(Lookup.search, b.title, b.author, 8)
+        local choices = {}
+        if ok then
+            for _, c in ipairs(found) do
+                local p = Store.DIR .. "/covers/choice-" .. c.id .. ".jpg"
+                if pcall(Lookup.cover, c.id, p, "M") and lfs.attributes(p, "mode") == "file" then
+                    table.insert(choices, { id = c.id, path = p })
+                end
+            end
+        end
+        done = true
+        if self.route ~= r then return end
+        r.searching, r.choices = nil, choices
+        r.msg = #choices > 0 and "Found " .. #choices .. (#choices == 1 and " cover." or " covers.")
+            or "No covers found. Fix the title or author above, then try again."
+        self:refresh(true)
+    end)
+    UIManager:scheduleIn(60, function()
+        if not done and self.route == r and r.searching then
+            r.searching, r.msg = nil, "Couldn't get online. Try again when Wi-Fi is on."
+            self:refresh()
+        end
+    end)
 end
 
 -- ---------- what's next: shared lookups ----------
@@ -933,6 +1053,7 @@ function Shelf:draw()
     if n == "author" then return self:drawAuthor() end
     if n == "series" then return self:drawSeries() end
     if n == "finished" then return self:drawFinished() end
+    if n == "fix" then return self:drawFix() end
     return self:drawStats()
 end
 

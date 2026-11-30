@@ -115,6 +115,7 @@ function Library.load()
         b.authors = b.authors or {}
         for i, a in ipairs(b.authors) do b.authors[i] = Library.niceName(a) end
         b.author = b.authors[1] or ""
+        pcall(function() require("lifeops/fixes").apply(b) end)
         b.tags = b.tags or {}
         if not info or info.cover_fetched ~= "Y" then
             table.insert(missing_covers, { filepath = file, cover_specs = { max_cover_w = 300, max_cover_h = 450 } })
@@ -144,7 +145,21 @@ function Library.load()
     return books, #missing_covers
 end
 
+-- a cover image from a file (her chosen cover, a Fable-book cover), kept in memory
+local img_cache = {}
+function Library.imageFile(path)
+    if not path then return nil end
+    if img_cache[path] then return img_cache[path] end
+    local ok, img = pcall(function() return require("ui/renderimage"):renderImageFile(path, false) end)
+    if ok and img then img_cache[path] = img; return img end
+end
+
 function Library.cover(file)
+    local mine = require("lifeops/fixes").coverFile(file)
+    if mine then
+        local img = Library.imageFile(mine)
+        if img then return img end
+    end
     local BIM = bim()
     if not BIM then return nil end
     local ok, info = pcall(BIM.getBookInfo, BIM, file, true)

@@ -1,9 +1,10 @@
 {
- "version": 26,
- "notes": "Tidier: your personal words and finished-books list now live only on the Kindle, not on GitHub.",
+ "version": 27,
+ "notes": "Tidy book titles, Fix this book (title, author, cover), real covers for books finished elsewhere, light button on the morning and night pages, puzzle results for Life Ops.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",
+  "lifeops/booklookup.lua",
   "lifeops/calibreauto.lua",
   "lifeops/canvas.lua",
   "lifeops/chrome.lua",
@@ -11,6 +12,7 @@
   "lifeops/core.lua",
   "lifeops/day.lua",
   "lifeops/finished.lua",
+  "lifeops/fixes.lua",
   "lifeops/games.lua",
   "lifeops/home.lua",
   "lifeops/library.lua",

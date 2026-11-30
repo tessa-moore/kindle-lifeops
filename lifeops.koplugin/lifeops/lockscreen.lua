@@ -115,15 +115,15 @@ local function currentBooks()
                     local props = ds:readSetting("doc_props") or {}
                     local md5 = ds:readSetting("partial_md5_checksum")
                     local pages = ds:readSetting("doc_pages")
-                    table.insert(out, {
+                    table.insert(out, require("lifeops/fixes").apply({
                         file = file, md5 = md5,
                         title = props.title or file:match("([^/]+)%.%w+$"),
                         author = require("lifeops/library").niceName((Core.splitAuthors(props.authors)[1]) or ""),
                         pct = pct, pages = pages,
                         page = pages and math.max(1, math.floor(pct * pages + 0.5)) or nil,
-                        cover = md5 and (Store.DIR .. "/covers/" .. md5 .. ".png") or nil,
+                        cover = require("lifeops/fixes").coverFile(file) or (md5 and (Store.DIR .. "/covers/" .. md5 .. ".png")) or nil,
                         chapter = md5 and (Store.read("chapters", {})[md5]) or nil,
-                    })
+                    }))
                 end
             end
         end

@@ -74,6 +74,11 @@ function Chrome:paintTo(bb, x, y)
     local right = self:text((info.chapter ~= "" and (info.chapter .. "    ") or "") .. Core.clock(os.time()))
     local rw = right:getSize().w
     local title = (self.ui.doc_props and self.ui.doc_props.display_title) or (self.ui.doc_props and self.ui.doc_props.title) or ""
+    do
+        local F = require("lifeops/fixes")
+        local f = self.ui.document and F.get(self.ui.document.file)
+        title = (f and f.title) or F.clean(title)
+    end
     if is_story then title = "‹ The Daily Edition" end
     local left = self:text(title, math.max(0, inner - rw - Screen:scaleBySize(16)))
     left:paintTo(bb, x + pad, top_y)

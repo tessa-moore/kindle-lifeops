@@ -1,6 +1,6 @@
 {
- "version": 29,
- "notes": "Morning fixes: data arrives first and retries after waking; choose your book; reading always last and Finish returns to the morning; timer menu; every check-in type; logic explanations; no Opening file box; good-thing story in the reader; On this day and a fact.",
+ "version": 30,
+ "notes": "Check-in answers now carry the question and the exact options picked, so Life Ops can file them into the same check-in as your phone.",
  "plugin": [
   "_meta.lua",
   "lifeops/api.lua",

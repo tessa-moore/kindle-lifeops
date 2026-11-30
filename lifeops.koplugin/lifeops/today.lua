@@ -126,13 +126,28 @@ function Today.checkins(bundle, s)
     return out
 end
 
+-- one answer, sent so Life Ops can file it into the same check-in the phone uses:
+-- the question's id, type and wording, the answer as text, and (for pick-several
+-- questions) the exact option labels as a list
 function Today.answer(s, c, value)
     if value == nil or value == "" then return end
+    local values
     if type(value) == "table" then
         if #value == 0 then return end
-        value = table.concat(value, ", ")
+        values = {}
+        for i, v in ipairs(value) do values[i] = tostring(v) end
+        value = table.concat(values, ", ")
     end
-    Today.queue("checkin_answer", { checkin_id = c.id, value = tostring(value) })
+    Today.queue("checkin_answer", {
+        checkin_id = c.id,
+        value = tostring(value),
+        values = values,
+        question = c.question,
+        type = c.type,
+        group = c.group,
+        part = s.kind == "night" and "night" or (s.kind == "day" and "daytime" or "morning"),
+        date = s.date,
+    })
     s.answered[c.id] = true
 end
 
